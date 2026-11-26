@@ -339,6 +339,7 @@ PUBLIC = {
     ("GET", "/.well-known/oauth-protected-resource/mcp"),
     ("GET", "/.well-known/oauth-authorization-server"),
     ("POST", "/oauth/register"),
+    ("POST", "/oauth/token"),
     ("POST", "/api/auth/exchange"),
     ("POST", "/api/auth/logout"),
     ("GET", "/{full_path:spa_path}"),  # SPA shell and public files from the build

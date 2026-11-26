@@ -73,6 +73,7 @@ OAUTH_PUBLIC = {  # no key: discovery and registration (tests/test_oauth_routes.
     ("GET", "/.well-known/oauth-protected-resource/mcp"),
     ("GET", "/.well-known/oauth-authorization-server"),
     ("POST", "/oauth/register"),
+    ("POST", "/oauth/token"),
 }
 
 

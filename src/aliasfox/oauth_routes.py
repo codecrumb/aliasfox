@@ -1,15 +1,16 @@
 """OAuth for MCP: discovery documents and dynamic client registration."""
 import json
 import re
+from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from aliasfox.apikeys import ApiKeyStore
+from aliasfox.apikeys import ApiKeyStore, TooManyKeys
 from aliasfox.auth import client_ip, limiter_key
 from aliasfox.config import Settings
 from aliasfox.keyauth import KeyAuth
-from aliasfox.oauth import ClientError, CodeStore, check_redirect_uri, make_client_id, public_origin
+from aliasfox.oauth import ClientError, CodeStore, check_redirect_uri, make_client_id, pkce_ok, public_origin
 from aliasfox.ratelimit import RateLimiter
 
 MAX_URIS = 5
@@ -28,7 +29,8 @@ def build_oauth_router(
 ) -> APIRouter:
     router = APIRouter()
     reg_limiter = RateLimiter(20, 3600)
-    router.limiters = [reg_limiter]  # type: ignore[attr-defined]  # main.py tracks these
+    fail_limiter = RateLimiter(20, 60)  # failed token attempts per IP
+    router.limiters = [reg_limiter, fail_limiter]  # type: ignore[attr-defined]  # main.py tracks these
 
     def disabled() -> JSONResponse | None:
         if settings.api_keys_enabled:
@@ -97,6 +99,47 @@ def build_oauth_router(
             },
             status_code=201,
             headers={"Cache-Control": "no-store"},
+        )
+
+    @router.post("/oauth/token")
+    async def token(request: Request):
+        if (off := disabled()) is not None:
+            return off
+        ip = limiter_key(client_ip(request, trusted_proxy=settings.trusted_proxy, hops=settings.trusted_proxy_hops))
+        if fail_limiter.retry_after(ip):
+            return oauth_error(429, "too_many_requests", "Too many failed attempts. Try again later.",
+                               {"Retry-After": str(fail_limiter.retry_after(ip))})
+
+        def fail(status: int, error: str, description: str) -> JSONResponse:
+            fail_limiter.hit(ip)
+            return oauth_error(status, error, description, {"Pragma": "no-cache"})
+
+        try:
+            if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+                raise ValueError
+            pairs = parse_qsl((await request.body()).decode(), keep_blank_values=True, errors="strict", max_num_fields=20)
+            f = dict(pairs)
+            if len(f) != len(pairs):  # repeated field
+                raise ValueError
+        except ValueError:
+            return fail(400, "invalid_request", "Body must be a form-encoded OAuth token request")
+        if f.get("grant_type") != "authorization_code":
+            return fail(400, "unsupported_grant_type", "Only authorization_code is supported")
+        grant = codes.pop(f["code"]) if f.get("code") else None  # popped first: any bad attempt burns the code
+        if not f.get("code"):
+            return fail(400, "invalid_request", "code is required")
+        if not all(f.get(k) for k in ("redirect_uri", "client_id", "code_verifier")):
+            return fail(400, "invalid_request", "redirect_uri, client_id and code_verifier are required")
+        if (grant is None or f["client_id"] != grant.client_id or f["redirect_uri"] != grant.redirect_uri
+                or not pkce_ok(f["code_verifier"], grant.challenge)):
+            return fail(400, "invalid_grant", "The authorization code is invalid, expired or already used")
+        try:
+            key, _ = store.create(grant.user_id, f"{grant.name} (OAuth)"[:80], grant.scopes, preset=None)
+        except TooManyKeys:
+            return fail(400, "invalid_request", "Too many API keys. Delete an old key and try again.")
+        return JSONResponse(
+            {"access_token": key, "token_type": "Bearer", "scope": " ".join(grant.scopes)},
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
 
     return router

@@ -1,9 +1,13 @@
 """OAuth discovery, dynamic client registration, MCP 401 hint."""
+import hashlib
+import base64
+
 import pytest
 from fastapi.testclient import TestClient
 from helpers import MULTI_BASE, MultiUserEnv
 
 import aliasfox.main as main_mod
+from aliasfox.oauth import Grant
 
 ORIGIN = MULTI_BASE
 REDIR = "https://claude.ai/api/mcp/auth_callback"
@@ -121,3 +125,136 @@ def test_register_lone_surrogate_name_is_not_a_500(env):
 def test_foreign_origin_not_exempt_on_near_paths(env, path):
     r = env.anonymous().post(path, json={}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403 and r.json() == {"detail": "bad_origin"}
+
+
+VERIFIER = "v" * 50
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+CID = "afc1.test"
+
+
+def grant_code(env, uid, scopes=("read",), name="My App", client_id=CID, redirect_uri=REDIR, challenge=CHALLENGE):
+    return env.app.state.oauth_codes.put(Grant(uid, tuple(scopes), client_id, redirect_uri, challenge, name))
+
+
+def form(code, /, **over):
+    d = {"grant_type": "authorization_code", "code": code, "redirect_uri": REDIR, "client_id": CID, "code_verifier": VERIFIER}
+    d.update(over)
+    return {k: v for k, v in d.items() if v is not None}
+
+
+def test_token_success_mints_a_working_key(env):
+    c, uid = env.sign_in("a")
+    r = env.anonymous().post("/oauth/token", data=form(grant_code(env, uid)))
+    j = r.json()
+    assert r.status_code == 200 and j["token_type"] == "Bearer" and j["scope"] == "read"
+    assert r.headers["cache-control"] == "no-store" and r.headers["pragma"] == "no-cache"
+    assert j["access_token"].startswith("afk_") and "refresh_token" not in j
+    m = env.anonymous().post("/mcp", headers={"Authorization": f"Bearer {j['access_token']}"},
+                             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert [t["name"] for t in m.json()["result"]["tools"]] == ["list_aliases"]
+    keys = c.get("/api/keys").json()
+    keys = keys["keys"] if isinstance(keys, dict) else keys
+    assert [k["name"] for k in keys] == ["My App (OAuth)"] and keys[0]["preset"] is None
+
+
+def test_token_key_name_truncated_to_80(env):
+    c, uid = env.sign_in("a")
+    env.anonymous().post("/oauth/token", data=form(grant_code(env, uid, name="n" * 80)))
+    keys = c.get("/api/keys").json()
+    keys = keys["keys"] if isinstance(keys, dict) else keys
+    assert len(keys[0]["name"]) == 80
+
+
+@pytest.mark.parametrize("case,over", [
+    ("replayed", {}),
+    ("unknown", {"code": "nope"}),
+    ("client", {"client_id": "afc1.other"}),
+    ("redirect", {"redirect_uri": "https://claude.ai/other"}),
+    ("verifier", {"code_verifier": "w" * 50}),
+    ("short", {"code_verifier": "v" * 42}),
+    ("long", {"code_verifier": "v" * 129}),
+])
+def test_token_failures_are_invalid_grant(env, case, over):
+    _, uid = env.sign_in("a")
+    c = env.anonymous()
+    code = grant_code(env, uid)
+    if case == "replayed":
+        assert c.post("/oauth/token", data=form(code)).status_code == 200
+    r = c.post("/oauth/token", data=form(code, **over))
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+    if case not in ("replayed", "unknown"):  # the code is burned even by a bad attempt
+        assert c.post("/oauth/token", data=form(code)).json()["error"] == "invalid_grant"
+
+
+def test_token_expired_code(env):
+    _, uid = env.sign_in("a")
+    code = grant_code(env, uid)
+    codes = env.app.state.oauth_codes
+    real = codes._clock
+    codes._clock = lambda: real() + 61
+    r = env.anonymous().post("/oauth/token", data=form(code))
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+
+
+@pytest.mark.parametrize("kw,err", [
+    ({"headers": {"content-type": "application/json"}, "content": b'{"grant_type":"authorization_code"}'}, "invalid_request"),
+    ({"content": b"\xff\xfe=1", "headers": {"content-type": "application/x-www-form-urlencoded"}}, "invalid_request"),
+    ({"content": b"code=%ff&grant_type=authorization_code", "headers": {"content-type": "application/x-www-form-urlencoded"}}, "invalid_request"),
+    ({"content": b"grant_type=authorization_code&code=a&code=b", "headers": {"content-type": "application/x-www-form-urlencoded"}}, "invalid_request"),
+    ({"data": {"grant_type": "refresh_token", "refresh_token": "x"}}, "unsupported_grant_type"),
+    ({"data": {"grant_type": "authorization_code"}}, "invalid_request"),
+])
+def test_token_malformed_requests(env, kw, err):
+    r = env.anonymous().post("/oauth/token", **kw)
+    assert r.status_code == 400 and r.json()["error"] == err and "error_description" in r.json()
+
+
+def test_token_missing_field_with_code_burns_it(env):
+    _, uid = env.sign_in("a")
+    c, code = env.anonymous(), grant_code(env, uid)
+    assert c.post("/oauth/token", data=form(code, code_verifier=None)).json()["error"] == "invalid_request"
+    assert c.post("/oauth/token", data=form(code)).json()["error"] == "invalid_grant"
+
+
+def test_token_too_many_keys(env):
+    c, uid = env.sign_in("a")
+    for i in range(20):
+        assert c.post("/api/keys", json={"name": f"k{i}", "preset": "readonly"}).status_code in (200, 201)
+    code = grant_code(env, uid)
+    a = env.anonymous()
+    r = a.post("/oauth/token", data=form(code))
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+    assert a.post("/oauth/token", data=form(code)).json()["error"] == "invalid_grant"
+
+
+def test_token_failures_rate_limited(env):
+    c = env.anonymous()
+    rs = [c.post("/oauth/token", data=form("nope")) for _ in range(21)]
+    assert [r.status_code for r in rs[:20]] == [400] * 20
+    assert rs[20].status_code == 429 and "retry-after" in rs[20].headers
+
+
+def test_token_success_does_not_count_toward_limit(env):
+    _, uid = env.sign_in("a")
+    c = env.anonymous()
+    for _ in range(3):
+        assert c.post("/oauth/token", data=form(grant_code(env, uid, scopes=("read",)))).status_code == 200
+
+
+def test_token_after_revoking_key_fails_at_mcp(env):
+    c, uid = env.sign_in("a")
+    tok = env.anonymous().post("/oauth/token", data=form(grant_code(env, uid))).json()["access_token"]
+    keys = c.get("/api/keys").json()
+    keys = keys["keys"] if isinstance(keys, dict) else keys
+    assert c.delete(f"/api/keys/{keys[0]['id']}").status_code in (200, 204)
+    r = env.anonymous().post("/mcp", headers={"Authorization": f"Bearer {tok}"}, json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    assert r.status_code == 401
+
+
+def test_token_disabled_by_kill_switch(env):
+    off = main_mod.create_app(
+        env.settings.model_copy(update={"api_keys_enabled": False}),
+        service=env.service, store=env.store, login_flow=env.flow,
+    )
+    r = TestClient(off, base_url=MULTI_BASE).post("/oauth/token", data=form("x"))
+    assert r.status_code == 503 and r.json()["error"] == "api_keys_disabled"
