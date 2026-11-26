@@ -66,7 +66,8 @@ def build_oauth_router(
         if (off := disabled()) is not None:
             return off
         origin = public_origin(request, settings)
-        return {"resource": f"{origin}/mcp", "authorization_servers": [origin]}
+        return {"resource": f"{origin}/mcp", "authorization_servers": [origin],
+                "bearer_methods_supported": ["header"]}
 
     @router.get("/.well-known/oauth-authorization-server")
     def authorization_server(request: Request):
@@ -194,7 +195,7 @@ def build_oauth_router(
                 or not pkce_ok(f["code_verifier"], grant.challenge)):
             return fail(400, "invalid_grant", "The authorization code is invalid, expired or already used")
         try:
-            key, _ = store.create(grant.user_id, f"{grant.name} (OAuth)"[:80], grant.scopes, preset=None)
+            key, _ = store.create(grant.user_id, f"{grant.name[:71]} (OAuth)", grant.scopes, preset=None)
         except TooManyKeys:
             return fail(400, "invalid_request", "Too many API keys. Delete an old key and try again.")
         return JSONResponse(

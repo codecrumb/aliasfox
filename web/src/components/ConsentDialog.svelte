@@ -32,7 +32,7 @@
     );
   });
 
-  async function decide(decision: 'allow' | 'deny'): Promise<void> {
+  async function decide(decision: 'allow' | 'deny', fallback?: () => void): Promise<void> {
     if (busy) return;
     busy = true;
     error = '';
@@ -49,13 +49,20 @@
       });
       location.assign(r.redirect); // stay busy: the page is leaving
     } catch (e) {
+      if (fallback) return fallback();
       error = describeError(e, "Couldn't finish. Try again.");
       busy = false;
     }
   }
+
+  // Escape/Close on a valid request is a Deny so the client hears back; an invalid one just closes.
+  function dismiss(): void {
+    if (client) void decide('deny', onDone);
+    else onDone();
+  }
 </script>
 
-<Modal labelledby="{uid}-title" onClose={onDone} persistent size="md">
+<Modal labelledby="{uid}-title" onClose={dismiss} persistent size="md">
   {#if loadError}
     <h2 class="dialog-title" id="{uid}-title">Can't connect</h2>
     <p class="field-error" role="alert">{loadError}</p>

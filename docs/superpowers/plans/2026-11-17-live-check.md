@@ -57,4 +57,6 @@ All unverified (to-do) until run against the real deployment.
 - [ ] Deny consent: the client returns to its callback with `access_denied`.
 - [ ] `PUBLIC_URL` unset on Render: the metadata origin is https.
 - [ ] Consent screen survives sign-up including the email code step.
+- [ ] claude.ai custom connector: record whether the popup flow completes (the SPA is served with Cross-Origin-Opener-Policy: same-origin, which may cut window.opener).
+- [ ] claude.ai/ChatGPT: record the `resource` value they send (must equal <origin>/mcp exactly; a trailing slash gives invalid_resource at approve).
 - [ ] Restart between approve and token: the exchange fails cleanly and a retry works.

@@ -97,7 +97,9 @@ def test_client_id_non_ascii_is_client_error():
             read_client_id(SECRET, bad)
 
 
-def test_public_origin(tmp_path):
+def test_public_origin(tmp_path, monkeypatch):
+    monkeypatch.delenv("PUBLIC_URL", raising=False)
+    monkeypatch.delenv("TRUSTED_PROXY", raising=False)
     from starlette.requests import Request
 
     from aliasfox.config import Settings

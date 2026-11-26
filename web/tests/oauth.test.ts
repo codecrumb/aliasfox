@@ -116,11 +116,28 @@ describe('ConsentDialog', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it('Escape calls onDone without navigating', async () => {
+  it('an invalid client: Close makes no approve call', async () => {
+    h.oauthClient.mockRejectedValue(new ApiError(400, 'invalid_client'));
+    mount();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(h.oauthApprove).not.toHaveBeenCalled();
+  });
+
+  it('Escape on a valid request denies and navigates to the server redirect', async () => {
     const onDone = mount();
     await screen.findByText(/Claude wants to connect/);
     await fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(onDone).toHaveBeenCalled();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://app.example/cb?code=z&state=st'));
+    expect(h.oauthApprove.mock.calls[0]![0]).toMatchObject({ decision: 'deny', preset: 'assistant' });
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('Escape falls back to closing when the deny call fails', async () => {
+    h.oauthApprove.mockRejectedValue(new Error('net'));
+    const onDone = mount();
+    await screen.findByText(/Claude wants to connect/);
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(assign).not.toHaveBeenCalled();
   });
 });

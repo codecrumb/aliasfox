@@ -32,6 +32,7 @@ def test_protected_resource_metadata(env, path):
     assert r.status_code == 200
     assert r.json()["resource"] == f"{ORIGIN}/mcp"
     assert r.json()["authorization_servers"] == [ORIGIN]
+    assert r.json()["bearer_methods_supported"] == ["header"]
 
 
 def test_authorization_server_metadata(env):
@@ -104,6 +105,13 @@ def test_cors_preflight_and_origin_guard_on_oauth_paths(env):
     assert reg(c, headers={"Origin": "https://evil.example"}).status_code == 201
 
 
+def test_cors_preflight_on_token(env):
+    r = env.anonymous().options("/oauth/token", headers={"Origin": "https://claude.ai", "Access-Control-Request-Method": "POST"})
+    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == "*"
+    allowed = r.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed and "content-type" in allowed
+
+
 def test_oauth_disabled_by_kill_switch(env):
     off = main_mod.create_app(
         env.settings.model_copy(update={"api_keys_enabled": False}),
@@ -163,7 +171,8 @@ def test_token_key_name_truncated_to_80(env):
     env.anonymous().post("/oauth/token", data=form(grant_code(env, uid, name="n" * 80)))
     keys = c.get("/api/keys").json()
     keys = keys["keys"] if isinstance(keys, dict) else keys
-    assert len(keys[0]["name"]) == 80
+    name = keys[0]["name"]
+    assert len(name) <= 80 and name.endswith(" (OAuth)")
 
 
 @pytest.mark.parametrize("case,over", [
