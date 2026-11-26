@@ -215,4 +215,53 @@ describe('OAuth consent', () => {
     expect(tl.screen.queryByText(/wants to connect/)).toBeNull();
     expect(sessionStorage.length).toBe(0);
   });
+
+  const old = { clientId: 'c', redirectUri: 'https://app.example/cb', state: null, challenge: 'x', method: 'S256', resource: null };
+  const stubClient = () =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path === '/api/config') return json(MULTI);
+        if (path.startsWith('/api/oauth/client')) return json({ name: 'Claude', redirect_host: 'app.example' });
+        throw new Error(`unexpected ${path}`);
+      })
+    );
+
+  it('reloads within the TTL restore the grant, but reloading never extends it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      sessionStorage.clear();
+      stubClient();
+      const { savePending } = await import('../src/lib/oauth');
+      savePending(old); // the /oauth/authorize visit, at T
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      history.replaceState(null, '', '/login');
+      tl.render(App);
+      store.update((v) => ({ ...v, state: 'ready' }));
+      expect(await tl.screen.findByText(/Claude wants to connect/)).toBeInTheDocument();
+      tl.cleanup();
+      vi.setSystemTime(Date.now() + 5 * 60_000); // 11 minutes after T
+      history.replaceState(null, '', '/login');
+      tl.render(App);
+      store.update((v) => ({ ...v, state: 'ready' }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(tl.screen.queryByText(/wants to connect/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a pending grant is cleared when the session goes from ready to login', async () => {
+    sessionStorage.clear();
+    stubClient();
+    const { savePending } = await import('../src/lib/oauth');
+    savePending(old);
+    history.replaceState(null, '', '/login');
+    tl.render(App);
+    store.update((v) => ({ ...v, state: 'ready' }));
+    await tl.screen.findByText(/Claude wants to connect/);
+    store.update((v) => ({ ...v, state: 'login' }));
+    await tl.waitFor(() => expect(tl.screen.queryByText(/wants to connect/)).toBeNull());
+    expect(sessionStorage.length).toBe(0);
+  });
 });

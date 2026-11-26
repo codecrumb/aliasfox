@@ -41,7 +41,8 @@
     : location.pathname === '/oauth/authorize'
       ? parseGrantRequest(location)
       : loadPending();
-  savePending(initialGrant);
+  // Only the URL stamps the grant: re-saving one restored from storage would reset its TTL on every reload.
+  if (!isDemo && location.pathname === '/oauth/authorize') savePending(initialGrant);
   let pending = $state<GrantRequest | null>(initialGrant);
   function consentDone(): void {
     pending = null;

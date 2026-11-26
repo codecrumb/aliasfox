@@ -35,7 +35,10 @@ describe('parseGrantRequest', () => {
 
 describe('pending storage', () => {
   const r: GrantRequest = { clientId: 'c', redirectUri: 'https://x/cb', state: null, challenge: 'ch', method: 'S256', resource: null };
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
   it('round trips and clears', () => {
     savePending(r);
     expect(loadPending()).toEqual(r);
@@ -49,7 +52,6 @@ describe('pending storage', () => {
     expect(loadPending()).toEqual(r);
     vi.advanceTimersByTime(2);
     expect(loadPending()).toBeNull();
-    vi.useRealTimers();
     expect(sessionStorage.length).toBe(0);
   });
   it('survives sessionStorage throwing', () => {
