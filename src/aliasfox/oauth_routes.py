@@ -81,7 +81,7 @@ def build_oauth_router(
         except ClientError:
             return oauth_error(400, "invalid_redirect_uri", "Redirect URIs must be https, or http on loopback")
         raw = body.get("client_name")
-        name = _CONTROL.sub("", raw).strip()[:MAX_NAME].strip() if isinstance(raw, str) else ""
+        name = _CONTROL.sub("", raw.encode("utf-8", "ignore").decode()).strip()[:MAX_NAME].strip() if isinstance(raw, str) else ""
         name = name or "MCP client"
         client_id = make_client_id(secret, name, uris)
         if len(client_id) > MAX_CLIENT_ID:

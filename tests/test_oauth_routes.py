@@ -58,7 +58,7 @@ def test_register_ok(env):
     ({"redirect_uris": [REDIR] * 6}, "invalid_client_metadata"),
     ({"redirect_uris": ["http://evil.example/cb"]}, "invalid_redirect_uri"),
     ({"redirect_uris": []}, "invalid_client_metadata"),
-    ({"redirect_uris": ["https://e.example/" + "a" * 290 for _ in range(5)] * 1}, "invalid_redirect_uri"),
+    ({"redirect_uris": ["https://e.example/" + "a" * 290]}, "invalid_redirect_uri"),
 ])
 def test_register_rejects(env, body, err):
     r = reg(env.anonymous(), body)
@@ -107,3 +107,17 @@ def test_oauth_disabled_by_kill_switch(env):
     c = TestClient(off, base_url=MULTI_BASE, headers={"X-Forwarded-For": "203.0.113.9"})
     for r in (c.get("/.well-known/oauth-protected-resource"), c.get("/.well-known/oauth-authorization-server"), reg(c)):
         assert r.status_code == 503 and r.json()["error"] == "api_keys_disabled"
+
+
+def test_register_lone_surrogate_name_is_not_a_500(env):
+    r = env.anonymous().post(
+        "/oauth/register", headers={"content-type": "application/json"},
+        content=b'{"client_name":"\\ud800","redirect_uris":["https://claude.ai/cb"]}',
+    )
+    assert r.status_code == 201 and r.json()["client_name"] == "MCP client"
+
+
+@pytest.mark.parametrize("path", ["/oauth/register-evil", "/oauth/register/", "/oauth/authorize"])
+def test_foreign_origin_not_exempt_on_near_paths(env, path):
+    r = env.anonymous().post(path, json={}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403 and r.json() == {"detail": "bad_origin"}
