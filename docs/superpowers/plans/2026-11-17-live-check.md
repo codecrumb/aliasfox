@@ -47,3 +47,14 @@ All unverified (to-do) until run against the real deployment.
 - [ ] `API_KEYS_ENABLED=false` on Render: `/api/v1`, `/mcp` and the Bitwarden endpoint answer 503; `/api/keys` still works.
 - [ ] Confirm Render's real `X-Forwarded-For` hops with the failed-key limiter (`TRUSTED_PROXY_HOPS`): 21 wrong-key calls give 429 and only your own address is limited.
 - [ ] Shared-IP limits: three Apple errors on create trigger the cooldown; 11 creates in a minute give 429 shared with the web app.
+
+## Live checks for OAuth
+All unverified (to-do) until run against the real deployment.
+- [ ] Claude Code: `claude mcp add --transport http aliasfox <origin>/mcp` with no header completes the browser flow and lists aliases.
+- [ ] Revoke the "(OAuth)" key under API keys: the MCP calls stop at once.
+- [ ] claude.ai custom connector with `<origin>/mcp` adds and lists aliases. Record what it requires (`expires_in`, refresh tokens, a fixed client id vs dynamic registration).
+- [ ] ChatGPT connector (optional): record whether it connects.
+- [ ] Deny consent: the client returns to its callback with `access_denied`.
+- [ ] `PUBLIC_URL` unset on Render: the metadata origin is https.
+- [ ] Consent screen survives sign-up including the email code step.
+- [ ] Restart between approve and token: the exchange fails cleanly and a retry works.

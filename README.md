@@ -179,8 +179,18 @@ is the site hostname Bitwarden sends. It uses `POST /api/alias/random/new` and n
 claude mcp add --transport http aliasfox https://<your-site>/mcp --header "Authorization: Bearer <key>"
 ```
 
-Clients that need OAuth (claude.ai web connectors) are not supported yet. Tool results leave out your
-forwarding address.
+Tool results leave out your forwarding address.
+
+**OAuth (claude.ai connectors, Claude Code without a header).** The server is its own OAuth server, so
+clients that cannot send a header can connect. Run `claude mcp add --transport http aliasfox <origin>/mcp`
+with no `--header` and the client opens a browser; in claude.ai add a custom connector with the URL
+`<origin>/mcp`. You sign in if needed, see a consent screen naming the client, and approve. A grant creates
+an ordinary API key named "<client> (OAuth)", listed and revocable under "API keys"; revoking it cuts the
+client off at once. There are no refresh tokens and no expiry. Redirect URIs must be https or loopback
+http. Clients find the server through `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`. Set `PUBLIC_URL`: otherwise the origin in that metadata comes
+from the Host header. Authorization codes live in memory, so run a single worker; a restart during
+sign-in just means retrying. `API_KEYS_ENABLED=false` also disables OAuth.
 
 **REST.** Send `Authorization: Bearer <key>`.
 
