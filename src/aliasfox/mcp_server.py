@@ -10,6 +10,7 @@ from aliasfox.apple.connect import AppleUnreachable
 from aliasfox.apple.hme import Alias, HmeError, SessionExpired
 from aliasfox.createguard import CreateGuard
 from aliasfox.keyauth import KeyAuth, KeyAuthError
+from aliasfox.oauth import public_origin
 from aliasfox.service import AliasService, NotConnected
 from aliasfox.sessions import SessionUnreadable
 from aliasfox.v1 import CreateLimited, create_alias
@@ -149,7 +150,10 @@ def build_mcp_router(service: AliasService, key_auth: KeyAuth, guard: CreateGuar
         try:
             key = await run_in_threadpool(key_auth.authenticate, request, None)
         except KeyAuthError as e:
-            headers = {"WWW-Authenticate": "Bearer"} if e.status == 401 else {}
+            headers = {}
+            if e.status == 401:
+                origin = public_origin(request, key_auth.settings)
+                headers["WWW-Authenticate"] = f'Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource"'
             if e.status == 429:
                 headers["Retry-After"] = str(max(1, e.retry_after or 0))
             return JSONResponse({"detail": e.detail}, status_code=e.status, headers=headers)

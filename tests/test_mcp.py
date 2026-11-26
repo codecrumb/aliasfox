@@ -100,7 +100,7 @@ def test_update_set_active_delete(env):
 def test_no_or_bad_key_is_401_at_http_level(env):
     c = env.anonymous()
     r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
-    assert r.status_code == 401 and r.json() == {"detail": "invalid_api_key"} and r.headers["www-authenticate"] == "Bearer"
+    assert r.status_code == 401 and r.json() == {"detail": "invalid_api_key"} and r.headers["www-authenticate"].startswith("Bearer resource_metadata=")
     assert rpc(env, "bad", "ping").status_code == 401
 
 

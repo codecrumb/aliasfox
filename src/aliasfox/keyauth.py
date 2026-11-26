@@ -54,6 +54,10 @@ class KeyAuth:
         self._per_key = RateLimiter(PER_KEY_PER_MINUTE, 60, clock=clock)
         self.limiters: "list[RateLimiter]" = [self._failed, self._per_key]
 
+    @property
+    def settings(self) -> Settings:
+        return self._settings
+
     def _resolve(self, key: str) -> KeyInfo | None:
         if len(key) > MAX_KEY_LEN:
             return None

@@ -183,10 +183,20 @@ class BodyLimitMiddleware:
         await self.app(scope, limited_receive, guarded_send)
 
 
+# OAuth endpoints for MCP clients: no cookies are read or set, so no CSRF surface.
+OAUTH_KEY_PATHS = (
+    "/oauth/register",
+    "/oauth/token",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+)
+
+
 def is_key_path(path: str) -> bool:
     """Paths authenticated by API key (never cookies): no origin check, open CORS."""
     return (
-        path in ("/api/v1", "/api/alias/random/new", "/mcp")
+        path in ("/api/v1", "/api/alias/random/new", "/mcp", *OAUTH_KEY_PATHS)
         or path.startswith(("/api/v1/", "/mcp/"))
     )
 

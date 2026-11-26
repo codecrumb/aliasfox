@@ -335,6 +335,10 @@ PUBLIC = {
     *{(m, p) for m in ("GET", "HEAD") for p in ("/llms.txt", "/.well-known/ard.json")},  # both modes
     ("GET", "/api/config"),
     ("GET", "/mcp"),  # answers 405 Allow: POST for everyone, no data
+    ("GET", "/.well-known/oauth-protected-resource"),  # OAuth discovery and registration: public by design
+    ("GET", "/.well-known/oauth-protected-resource/mcp"),
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("POST", "/oauth/register"),
     ("POST", "/api/auth/exchange"),
     ("POST", "/api/auth/logout"),
     ("GET", "/{full_path:spa_path}"),  # SPA shell and public files from the build

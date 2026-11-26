@@ -68,10 +68,18 @@ def test_scope_matrix(env, scope):
             assert res["isError"] is True and "does not allow" in res["content"][0]["text"], (scope, name)
 
 
+OAUTH_PUBLIC = {  # no key: discovery and registration (tests/test_oauth_routes.py)
+    ("GET", "/.well-known/oauth-protected-resource"),
+    ("GET", "/.well-known/oauth-protected-resource/mcp"),
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("POST", "/oauth/register"),
+}
+
+
 def test_matrix_covers_every_key_route(tmp_path, monkeypatch, dist):
     env = MultiUserEnv(tmp_path, monkeypatch, ["a"], dist_dir=dist)
     key_routes = {(m, concrete(p)) for m, p in route_table(env.app) if is_key_path(p)}
-    covered = {(m, p.replace("acct-a-id-0", "dummy-id")) for m, p, *_ in HTTP_ROUTES} | {("POST", "/mcp"), ("GET", "/mcp")}
+    covered = {(m, p.replace("acct-a-id-0", "dummy-id")) for m, p, *_ in HTTP_ROUTES} | {("POST", "/mcp"), ("GET", "/mcp")} | OAUTH_PUBLIC
     assert key_routes == covered
 
 
