@@ -1,5 +1,6 @@
 """OAuth discovery, dynamic client registration, MCP 401 hint."""
 import hashlib
+import json
 import base64
 
 import pytest
@@ -258,3 +259,117 @@ def test_token_disabled_by_kill_switch(env):
     )
     r = TestClient(off, base_url=MULTI_BASE).post("/oauth/token", data=form("x"))
     assert r.status_code == 503 and r.json()["error"] == "api_keys_disabled"
+
+
+# ---- consent endpoints (cookie only) ----
+from urllib.parse import parse_qs, urlsplit  # noqa: E402
+
+
+def registered(env):
+    return reg(env.anonymous(), {"client_name": "Claude", "redirect_uris": [REDIR]}).json()["client_id"]
+
+
+def approve_body(cid, **over):
+    b = {"client_id": cid, "redirect_uri": REDIR, "state": "st", "code_challenge": CHALLENGE,
+         "code_challenge_method": "S256", "preset": "assistant", "decision": "allow"}
+    b.update(over)
+    return {k: v for k, v in b.items() if v is not None}
+
+
+def query(redirect):
+    return parse_qs(urlsplit(redirect).query)
+
+
+def test_client_info(env):
+    c, _ = env.sign_in("a")
+    cid = registered(env)
+    r = c.get("/api/oauth/client", params={"client_id": cid, "redirect_uri": REDIR})
+    assert r.status_code == 200 and r.json() == {"name": "Claude", "redirect_host": "claude.ai"}
+    for p in ({"client_id": cid, "redirect_uri": "https://claude.ai/other"}, {"client_id": cid + "x", "redirect_uri": REDIR}):
+        r = c.get("/api/oauth/client", params=p)
+        assert r.status_code == 400 and r.json() == {"detail": "invalid_client"}
+    assert env.anonymous().get("/api/oauth/client", params={"client_id": cid, "redirect_uri": REDIR}).status_code == 401
+
+
+def test_approve_allow_then_token_end_to_end(env):
+    c, _ = env.sign_in("a")
+    r = c.post("/api/oauth/approve", json=approve_body(registered(env), resource=f"{ORIGIN}/mcp"))
+    assert r.status_code == 200
+    q = query(r.json()["redirect"])
+    assert q["state"] == ["st"] and r.json()["redirect"].startswith(REDIR + "?")
+    cid = registered(env)
+    t = env.anonymous().post("/oauth/token", data=form(q["code"][0], client_id=cid))
+    assert t.status_code == 200, t.text
+    m = env.anonymous().post("/mcp", headers={"Authorization": f"Bearer {t.json()['access_token']}"},
+                             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    names = {x["name"] for x in m.json()["result"]["tools"]}
+    assert len(names) == 4 and "delete_alias" not in names
+
+
+def test_approve_deny(env):
+    c, _ = env.sign_in("a")
+    r = c.post("/api/oauth/approve", json=approve_body(registered(env), decision="deny"))
+    q = query(r.json()["redirect"])
+    assert q == {"error": ["access_denied"], "state": ["st"]}
+
+
+@pytest.mark.parametrize("case,over,status", [
+    ("redirect", {"redirect_uri": "https://claude.ai/other"}, 400),
+    ("client", {"client_id": "afc1.bogus"}, 400),
+    ("plain", {"code_challenge_method": "plain"}, 422),
+    ("challenge", {"code_challenge": "a" * 42}, 400),
+    ("preset", {"preset": "admin"}, 422),
+    ("resource", {"resource": "https://evil.example/mcp"}, 400),
+])
+def test_approve_rejects(env, case, over, status):
+    c, _ = env.sign_in("a")
+    r = c.post("/api/oauth/approve", json=approve_body(registered(env), **over))
+    assert r.status_code == status and "redirect" not in r.text
+    assert not env.app.state.oauth_codes._items
+
+
+def test_approve_state_is_encoded(env):
+    c, _ = env.sign_in("a")
+    state = "a&b#c?d=e"
+    r = c.post("/api/oauth/approve", json=approve_body(registered(env), state=state))
+    assert query(r.json()["redirect"])["state"] == [state]
+
+
+@pytest.mark.parametrize("scopes", [None, ["read", "create", "edit", "deactivate", "delete"]])
+@pytest.mark.parametrize("header", ["Authorization", "Authentication"])
+def test_approve_is_cookie_only(env, scopes, header):
+    c, uid = env.sign_in("a")
+    key, _ = env.app.state.api_keys.create(uid, "k", scopes or ["read"])
+    cid = registered(env)
+    r = env.anonymous().post("/api/oauth/approve", json=approve_body(cid), headers={header: f"Bearer {key}"})
+    assert r.status_code == 401
+    r = env.anonymous().get("/api/oauth/client", params={"client_id": cid, "redirect_uri": REDIR},
+                            headers={header: f"Bearer {key}"})
+    assert r.status_code == 401
+
+
+def test_approve_requires_same_origin(env):
+    c, _ = env.sign_in("a")
+    r = c.post("/api/oauth/approve", json=approve_body(registered(env)), headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403 and r.json() == {"detail": "bad_origin"}
+
+
+def test_oauth_endpoints_disabled_by_kill_switch(env):
+    c, _ = env.sign_in("a")
+    cid = registered(env)
+    off = main_mod.create_app(
+        env.settings.model_copy(update={"api_keys_enabled": False}),
+        service=env.service, store=env.store, login_flow=env.flow,
+    )
+    c.app = off  # same cookie jar, kill-switched app
+    c = TestClient(off, base_url=MULTI_BASE, cookies=c.cookies, headers={"X-Forwarded-For": "203.0.113.9"})
+    for r in (c.get("/api/oauth/client", params={"client_id": cid, "redirect_uri": REDIR}),
+              c.post("/api/oauth/approve", json=approve_body(cid))):
+        assert r.status_code == 503 and r.json()["error"] == "api_keys_disabled"
+
+
+def test_approve_lone_surrogate_state_is_422(env):
+    c, _ = env.sign_in("a")
+    body = json.dumps(approve_body(registered(env), state="\\ud800")).replace("\\\\ud800", "\\ud800")
+    r = c.post("/api/oauth/approve", content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 422 and not env.app.state.oauth_codes._items

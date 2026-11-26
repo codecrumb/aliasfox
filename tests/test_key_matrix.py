@@ -95,7 +95,8 @@ def test_all_scope_key_is_401_on_every_cookie_route(tmp_path, monkeypatch, dist)
         r = anon.request(method, concrete(path), headers={"Authorization": f"Bearer {key}"}, **kw)
         assert r.status_code == 401, f"{method} {path} answered {r.status_code} to an API key"
         checked.append((method, path))
-    for must in (("GET", "/api/aliases"), ("GET", "/api/keys"), ("DELETE", "/api/account")):
+    for must in (("GET", "/api/aliases"), ("GET", "/api/keys"), ("DELETE", "/api/account"),
+                 ("GET", "/api/oauth/client"), ("POST", "/api/oauth/approve")):
         assert must in checked
 
 

@@ -1,22 +1,45 @@
 """OAuth for MCP: discovery documents and dynamic client registration."""
 import json
 import re
-from urllib.parse import parse_qsl
+from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlsplit
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
-from aliasfox.apikeys import ApiKeyStore, TooManyKeys
-from aliasfox.auth import client_ip, limiter_key
+from aliasfox.apikeys import PRESETS, ApiKeyStore, TooManyKeys
+from aliasfox.auth import client_ip, current_user, limiter_key
 from aliasfox.config import Settings
 from aliasfox.keyauth import KeyAuth
-from aliasfox.oauth import ClientError, CodeStore, check_redirect_uri, make_client_id, pkce_ok, public_origin
+from aliasfox.oauth import (
+    ClientError, CodeStore, Grant, append_query, check_redirect_uri, make_client_id, pkce_ok, public_origin,
+    read_client_id, valid_challenge,
+)
 from aliasfox.ratelimit import RateLimiter
 
 MAX_URIS = 5
 MAX_NAME = 80
 MAX_CLIENT_ID = 2048
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+class Approve(BaseModel):
+    client_id: Annotated[str, Field(max_length=MAX_CLIENT_ID)]
+    redirect_uri: Annotated[str, Field(max_length=2048)]
+    state: Annotated[str, Field(max_length=512)] | None = None
+    code_challenge: Annotated[str, Field(max_length=128)]
+    code_challenge_method: Literal["S256"]
+    preset: Literal["readonly", "assistant", "full"]
+    decision: Literal["allow", "deny"]
+    resource: Annotated[str, Field(max_length=2048)] | None = None
+
+    @field_validator("client_id", "redirect_uri", "state", "code_challenge", "resource")
+    @classmethod
+    def _encodable(cls, v):  # a lone surrogate would crash urlencode later
+        if v is not None:
+            v.encode()
+        return v
 
 
 def oauth_error(status: int, error: str, description: str, headers: dict | None = None) -> JSONResponse:
@@ -60,6 +83,43 @@ def build_oauth_router(
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
         }
+
+    User = Annotated[int, Depends(current_user)]
+
+    def bad_client() -> JSONResponse:
+        return JSONResponse({"detail": "invalid_client"}, status_code=400)
+
+    @router.get("/api/oauth/client")
+    def client_info(client_id: str, redirect_uri: str, user_id: User):
+        if (off := disabled()) is not None:
+            return off
+        try:
+            name, uris = read_client_id(secret, client_id)
+        except ClientError:
+            return bad_client()
+        if redirect_uri not in uris:
+            return bad_client()
+        return {"name": name, "redirect_host": urlsplit(redirect_uri).netloc}
+
+    @router.post("/api/oauth/approve")
+    def approve(body: Approve, request: Request, user_id: User):
+        if (off := disabled()) is not None:
+            return off
+        try:
+            name, uris = read_client_id(secret, body.client_id)
+        except ClientError:
+            return bad_client()
+        if body.redirect_uri not in uris:
+            return bad_client()
+        if not valid_challenge(body.code_challenge):
+            return JSONResponse({"detail": "invalid_challenge"}, status_code=400)
+        if body.resource is not None and body.resource != f"{public_origin(request, settings)}/mcp":
+            return JSONResponse({"detail": "invalid_resource"}, status_code=400)
+        extra = {"state": body.state} if body.state is not None else {}
+        if body.decision == "deny":
+            return {"redirect": append_query(body.redirect_uri, {"error": "access_denied", **extra})}
+        code = codes.put(Grant(user_id, PRESETS[body.preset], body.client_id, body.redirect_uri, body.code_challenge, name))
+        return {"redirect": append_query(body.redirect_uri, {"code": code, **extra})}
 
     @router.post("/oauth/register")
     async def register(request: Request):

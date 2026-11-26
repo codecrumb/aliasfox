@@ -53,7 +53,7 @@ def test_top_level_file_served_with_day_cache_but_index_revalidates(tmp_path, di
 
 def test_spa_fallback_for_client_routes(tmp_path, dist):
     c = make_client(tmp_path, dist)
-    for path in ("/aliases", "/settings/deep/link", "/connect"):
+    for path in ("/aliases", "/settings/deep/link", "/connect", "/oauth/authorize"):
         r = c.get(path)
         assert r.status_code == 200 and r.text == INDEX
         assert r.headers["cache-control"] == "no-cache"

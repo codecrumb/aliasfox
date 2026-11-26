@@ -401,7 +401,8 @@ def test_every_route_requires_auth_or_is_allowlisted(tmp_path, monkeypatch, dist
             assert r.status_code == 401, f"{method} {path} answered {r.status_code} without auth"
         checked.append((method, path))
     # Sanity: the sweep really covered the API surface.
-    for must in (("GET", "/api/aliases"), ("DELETE", "/api/account"), ("POST", "/api/connect/login")):
+    for must in (("GET", "/api/aliases"), ("DELETE", "/api/account"), ("POST", "/api/connect/login"),
+                 ("GET", "/api/oauth/client"), ("POST", "/api/oauth/approve")):
         assert must in checked
 
 
