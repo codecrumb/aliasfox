@@ -65,6 +65,11 @@ def test_redirect_ok(uri):
         "https://example.com/cb#f",
         "https:///cb",
         "https://example.com/" + "a" * 281,
+        "https://exa\nmple.com/cb\n",
+        "https://example.com/cb ",
+        "https://example.com/cb#",
+        "https://exämple.com/cb",
+        "http://localhost:99999/cb",
         "",
     ],
 )
@@ -80,6 +85,32 @@ def test_pkce():
     assert not pkce_ok("a" * 42, c)
     assert not pkce_ok("a" * 129, c)
     assert not pkce_ok("b" * 43, c)
+    assert not pkce_ok("é" * 43, c)
+    assert not pkce_ok(v, "é" * 43)
+
+
+def test_client_id_non_ascii_is_client_error():
+    cid = make_client_id(SECRET, "Claude", URIS)
+    _, payload, _ = cid.split(".")
+    for bad in ("afc1.x.é", f"afc1.{payload}é.x", "afc1.x.\ud800", "afc1.\ud800.x"):
+        with pytest.raises(ClientError):
+            read_client_id(SECRET, bad)
+
+
+def test_public_origin(tmp_path):
+    from starlette.requests import Request
+
+    from aliasfox.config import Settings
+    from aliasfox.oauth import public_origin
+
+    def req(scheme="http", host=b"h.example"):
+        return Request({"type": "http", "scheme": scheme, "server": ("h.example", 80),
+                        "path": "/", "query_string": b"", "headers": [(b"host", host)]})
+
+    kw = dict(secret_key=SECRET, data_dir=tmp_path)
+    assert public_origin(req(), Settings(public_url="https://a.example/", **kw)) == "https://a.example"
+    assert public_origin(req(), Settings(**kw)) == "http://h.example"
+    assert public_origin(req("https"), Settings(**kw)) == "https://h.example"
 
 
 def test_valid_challenge():

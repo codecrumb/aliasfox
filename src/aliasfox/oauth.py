@@ -51,10 +51,10 @@ def make_client_id(secret: str, name: str, redirect_uris: list[str]) -> str:
 
 
 def read_client_id(secret: str, client_id: str) -> tuple[str, list[str]]:
-    if len(client_id) > _MAX_CLIENT_ID or not client_id.startswith(_PREFIX):
+    if len(client_id) > _MAX_CLIENT_ID or not client_id.isascii() or not client_id.startswith(_PREFIX):
         raise ClientError("invalid client_id")
     payload, dot, sig = client_id[len(_PREFIX):].partition(".")
-    if not dot or not hmac.compare_digest(sig, _sign(secret, payload)):
+    if not dot or not hmac.compare_digest(sig.encode(), _sign(secret, payload).encode()):
         raise ClientError("invalid client_id")
     try:
         data = json.loads(_unb64(payload))
@@ -67,7 +67,7 @@ def read_client_id(secret: str, client_id: str) -> tuple[str, list[str]]:
 
 
 def check_redirect_uri(uri: str) -> str:
-    if not uri or len(uri) > _MAX_REDIRECT:
+    if not uri or len(uri) > _MAX_REDIRECT or "#" in uri or not all("!" <= c <= "~" for c in uri):
         raise ClientError("invalid redirect_uri")
     try:
         parts = urlsplit(uri)
@@ -87,7 +87,7 @@ def valid_challenge(challenge: str) -> bool:
 
 
 def pkce_ok(verifier: str, challenge: str) -> bool:
-    if not _VERIFIER_RE.fullmatch(verifier):
+    if not (verifier.isascii() and challenge.isascii() and _VERIFIER_RE.fullmatch(verifier)):
         return False
     digest = _b64(hashlib.sha256(verifier.encode()).digest())
     return hmac.compare_digest(digest, challenge)
