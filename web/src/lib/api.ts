@@ -129,5 +129,20 @@ export const api = {
   listKeys: () => request<ApiKey[]>('GET', '/api/keys'),
   createKey: (b: { name: string; preset?: string; scopes?: string[]; expires_days?: number }) =>
     request<CreatedApiKey>('POST', '/api/keys', b),
-  revokeKey: (id: number) => request<{ ok: boolean }>('DELETE', `/api/keys/${id}`)
+  revokeKey: (id: number) => request<{ ok: boolean }>('DELETE', `/api/keys/${id}`),
+  oauthClient: (clientId: string, redirectUri: string) =>
+    request<{ name: string; redirect_host: string }>(
+      'GET',
+      `/api/oauth/client?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri })}`
+    ),
+  oauthApprove: (b: {
+    client_id: string;
+    redirect_uri: string;
+    state: string | null;
+    code_challenge: string;
+    code_challenge_method: string;
+    preset: string;
+    decision: 'allow' | 'deny';
+    resource: string | null;
+  }) => request<{ redirect: string }>('POST', '/api/oauth/approve', b)
 };

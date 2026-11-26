@@ -10,6 +10,8 @@
   import { appConfig, loadConfig } from './lib/config';
   import { sessionStore } from './lib/session';
   import { isDemo } from './lib/demoMode';
+  import ConsentDialog from './components/ConsentDialog.svelte';
+  import { loadPending, parseGrantRequest, savePending, type GrantRequest } from './lib/oauth';
 
   const STEPS: Record<string, number> = {
     loading: 0,
@@ -31,6 +33,16 @@
     ready: 'AliasFox',
     error: 'Something went wrong'
   };
+
+  // A grant request from /oauth/authorize survives the sign-in steps (they rewrite the URL).
+  const initialGrant = isDemo ? null : (parseGrantRequest(location) ?? loadPending());
+  savePending(initialGrant);
+  let pending = $state<GrantRequest | null>(initialGrant);
+  function consentDone(): void {
+    pending = null;
+    savePending(null);
+    history.replaceState(null, '', '/');
+  }
 
   const sessionState = $derived($sessionStore.state);
 
@@ -146,6 +158,10 @@
     {/if}
   </StepTransition>
 </main>
+
+{#if pending && sessionState === 'ready'}
+  <ConsentDialog request={pending} onDone={consentDone} />
+{/if}
 
 <Toasts />
 

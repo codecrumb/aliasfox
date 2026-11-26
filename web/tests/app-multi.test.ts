@@ -177,3 +177,30 @@ describe('single mode', () => {
     expect(location.pathname).toBe('/signup'); // single mode never rewrites the URL
   });
 });
+
+describe('OAuth consent', () => {
+  it('signed out at /oauth/authorize: sign-in shows, and the consent dialog appears once signed in', async () => {
+    sessionStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path === '/api/config') return json(MULTI);
+        if (path.startsWith('/api/oauth/client')) return json({ name: 'Claude', redirect_host: 'app.example' });
+        throw new Error(`unexpected ${path}`);
+      })
+    );
+    history.replaceState(
+      null,
+      '',
+      '/oauth/authorize?client_id=c&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&code_challenge=x&code_challenge_method=S256&response_type=code&state=s'
+    );
+    tl.render(App);
+    signedOut();
+    expect(await tl.screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(location.pathname).toBe('/login');
+    expect(tl.screen.queryByText(/wants to connect/)).toBeNull();
+    store.update((v) => ({ ...v, state: 'ready' }));
+    expect(await tl.screen.findByText(/Claude wants to connect/)).toBeInTheDocument();
+    sessionStorage.clear();
+  });
+});

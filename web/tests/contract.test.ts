@@ -42,7 +42,7 @@ const backendRoutes = (): Route[] => [
 /** Pydantic body models in api.py/auth.py: field name -> required? */
 function bodyModels(): Map<string, Map<string, boolean>> {
   const models = new Map<string, Map<string, boolean>>();
-  for (const text of [src('api.py'), src('auth.py'), src('exchange.py'), src('key_routes.py')]) {
+  for (const text of [src('api.py'), src('auth.py'), src('exchange.py'), src('key_routes.py'), src('oauth_routes.py')]) {
     for (const m of text.matchAll(/class (\w+)\(BaseModel\):\n((?:[ \t]+.*\n|\n)+)/g)) {
       const fields = new Map<string, boolean>();
       for (const line of m[2]!.split('\n')) {
@@ -96,7 +96,9 @@ const SAMPLES: Record<string, unknown[]> = {
   disconnect: [],
   listKeys: [],
   createKey: [{ name: 'k', preset: 'bitwarden', expires_days: 30 }],
-  revokeKey: ['ID']
+  revokeKey: ['ID'],
+  oauthClient: ['cid', 'https://x/cb'],
+  oauthApprove: [{ client_id: 'c', redirect_uri: 'https://x/cb', state: null, code_challenge: 'x', code_challenge_method: 'S256', preset: 'assistant', decision: 'allow', resource: null }]
 };
 
 interface Call {
