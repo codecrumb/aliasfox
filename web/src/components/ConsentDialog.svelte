@@ -80,7 +80,7 @@
         This creates an API key named '{client.name} (OAuth)' that you can revoke any time under API keys. It also works with the
         REST API within the scopes you pick.
       </p>
-      <p class="field-error" role="alert">{error}</p>
+      {#if error}<p class="field-error" role="alert">{error}</p>{/if}
       <div class="dialog-actions">
         <button type="button" class="ghost" disabled={busy} onclick={() => void decide('deny')}>Deny</button>
         <button type="button" class="primary" disabled={busy} onclick={() => void decide('allow')}>{busy ? 'Working…' : 'Allow'}</button>

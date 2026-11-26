@@ -8,17 +8,23 @@ vi.mock('../src/lib/api', async (orig) => ({
 }));
 
 import { ApiError } from '../src/lib/api';
-import { loadPending, parseGrantRequest, savePending, type GrantRequest } from '../src/lib/oauth';
+import { PENDING_TTL_MS, loadPending, parseGrantRequest, savePending, type GrantRequest } from '../src/lib/oauth';
 import ConsentDialog from '../src/components/ConsentDialog.svelte';
 
 const Q = 'client_id=cid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&code_challenge=ch&code_challenge_method=S256&response_type=code';
 const at = (pathname: string, search: string) => ({ pathname, search });
 
 describe('parseGrantRequest', () => {
-  it('is null for another path, response_type=token, or a missing challenge', () => {
-    expect(parseGrantRequest(at('/login', `?${Q}`))).toBeNull();
-    expect(parseGrantRequest(at('/oauth/authorize', `?${Q.replace('response_type=code', 'response_type=token')}`))).toBeNull();
-    expect(parseGrantRequest(at('/oauth/authorize', `?${Q.replace('code_challenge=ch&', '')}`))).toBeNull();
+  const without = (k: string) => Q.split('&').filter((p) => !p.startsWith(`${k}=`)).join('&');
+  it.each([
+    ['wrong path', '/login', Q],
+    ['response_type=token', '/oauth/authorize', Q.replace('response_type=code', 'response_type=token')],
+    ['missing method', '/oauth/authorize', without('code_challenge_method')],
+    ['missing client_id', '/oauth/authorize', without('client_id')],
+    ['missing redirect_uri', '/oauth/authorize', without('redirect_uri')],
+    ['missing code_challenge', '/oauth/authorize', without('code_challenge')]
+  ])('is null for %s', (_n, path, q) => {
+    expect(parseGrantRequest(at(path, `?${q}`))).toBeNull();
   });
   it('reads a full query, keeping a state with %26 intact', () => {
     expect(parseGrantRequest(at('/oauth/authorize', `?${Q}&state=a%26b%3Dc&scope=x`))).toEqual({
@@ -35,6 +41,16 @@ describe('pending storage', () => {
     expect(loadPending()).toEqual(r);
     savePending(null);
     expect(loadPending()).toBeNull();
+  });
+  it('ignores and clears an entry older than the TTL', () => {
+    vi.useFakeTimers();
+    savePending(r);
+    vi.advanceTimersByTime(PENDING_TTL_MS - 1);
+    expect(loadPending()).toEqual(r);
+    vi.advanceTimersByTime(2);
+    expect(loadPending()).toBeNull();
+    vi.useRealTimers();
+    expect(sessionStorage.length).toBe(0);
   });
   it('survives sessionStorage throwing', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('no'); });

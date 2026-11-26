@@ -203,4 +203,16 @@ describe('OAuth consent', () => {
     expect(await tl.screen.findByText(/Claude wants to connect/)).toBeInTheDocument();
     sessionStorage.clear();
   });
+
+  it('a malformed new /oauth/authorize does not revive an older pending grant', async () => {
+    sessionStorage.clear();
+    const { savePending } = await import('../src/lib/oauth');
+    savePending({ clientId: 'old', redirectUri: 'https://old.example/cb', state: null, challenge: 'x', method: 'S256', resource: null });
+    history.replaceState(null, '', '/oauth/authorize?client_id=c');
+    tl.render(App);
+    store.update((v) => ({ ...v, state: 'ready' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tl.screen.queryByText(/wants to connect/)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
 });

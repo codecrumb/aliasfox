@@ -10,6 +10,7 @@ export interface GrantRequest {
 }
 
 const KEY = 'aliasfox.oauth.pending';
+export const PENDING_TTL_MS = 10 * 60_000;
 
 export function parseGrantRequest(loc: Pick<Location, 'pathname' | 'search'>): GrantRequest | null {
   if (loc.pathname !== '/oauth/authorize') return null;
@@ -24,7 +25,7 @@ export function parseGrantRequest(loc: Pick<Location, 'pathname' | 'search'>): G
 
 export function savePending(r: GrantRequest | null): void {
   try {
-    if (r) sessionStorage.setItem(KEY, JSON.stringify(r));
+    if (r) sessionStorage.setItem(KEY, JSON.stringify({ r, ts: Date.now() }));
     else sessionStorage.removeItem(KEY);
   } catch {
     /* storage unavailable: the in-memory copy still works */
@@ -34,10 +35,13 @@ export function savePending(r: GrantRequest | null): void {
 export function loadPending(): GrantRequest | null {
   try {
     const v: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
-    if (!v || typeof v !== 'object') return null;
-    const r = v as Partial<GrantRequest>;
-    const ok = [r.clientId, r.redirectUri, r.challenge, r.method].every((s) => typeof s === 'string' && s);
-    return ok ? (r as GrantRequest) : null;
+    const e = v as { r?: Partial<GrantRequest>; ts?: unknown } | null;
+    const r = e?.r;
+    const fresh = typeof e?.ts === 'number' && Date.now() - e.ts >= 0 && Date.now() - e.ts < PENDING_TTL_MS;
+    const ok = !!r && [r.clientId, r.redirectUri, r.challenge, r.method].every((x) => typeof x === 'string' && x);
+    if (fresh && ok) return r as GrantRequest;
+    if (v) savePending(null);
+    return null;
   } catch {
     return null;
   }

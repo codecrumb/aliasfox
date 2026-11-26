@@ -35,7 +35,12 @@
   };
 
   // A grant request from /oauth/authorize survives the sign-in steps (they rewrite the URL).
-  const initialGrant = isDemo ? null : (parseGrantRequest(location) ?? loadPending());
+  // On /oauth/authorize only the URL counts: a malformed new request must not revive an old one.
+  const initialGrant = isDemo
+    ? null
+    : location.pathname === '/oauth/authorize'
+      ? parseGrantRequest(location)
+      : loadPending();
   savePending(initialGrant);
   let pending = $state<GrantRequest | null>(initialGrant);
   function consentDone(): void {
@@ -45,6 +50,16 @@
   }
 
   const sessionState = $derived($sessionStore.state);
+  // Logging out or an expired session ends any grant that was waiting on this tab.
+  let wasReady = false;
+  $effect.pre(() => {
+    if (sessionState === 'ready') wasReady = true;
+    else if (sessionState === 'login' && wasReady) {
+      wasReady = false;
+      pending = null;
+      savePending(null);
+    }
+  });
 
   // Once the palette has been shown, an Apple session expiry keeps it mounted (stale data,
   // read-only, with a reconnect banner) so open dialogs keep what was typed. A cold start into
