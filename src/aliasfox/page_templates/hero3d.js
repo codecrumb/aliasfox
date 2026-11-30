@@ -13257,17 +13257,25 @@ function tl(e) {
 	let x = () => {
 		v = null, e.classList.remove("dragging");
 	};
-	e.addEventListener("pointerup", x), e.addEventListener("pointercancel", x), new IntersectionObserver(([e]) => y = e.isIntersecting).observe(e);
-	let S = (e) => {
-		if (requestAnimationFrame(S), !y) return;
+	e.addEventListener("pointerup", x), e.addEventListener("pointercancel", x);
+	let S = 0, C = 0, w = 0, T = 0, E = (e) => Math.max(-1, Math.min(1, e));
+	addEventListener("pointermove", (t) => {
+		if (t.pointerType !== "mouse") return;
+		let n = e.getBoundingClientRect();
+		S = E((t.clientX - n.left - n.width / 2) / innerWidth * 2), C = E((t.clientY - n.top - n.height / 2) / innerHeight * 2);
+	}), document.documentElement.addEventListener("pointerleave", () => S = C = 0), new IntersectionObserver(([e]) => y = e.isIntersecting).observe(e);
+	let D = (e) => {
+		if (requestAnimationFrame(D), !y) return;
 		let t = Math.min((e - b) / 16.7, 3);
 		if (b = e, !v) {
 			m += g * t, h += _ * t, g *= .95, _ *= .95;
 			let e = Math.round(m / (2 * Math.PI)) * 2 * Math.PI;
 			m += (e - m) * .03 * t, h += -h * .05 * t;
+			let n = 1 - .95 ** t;
+			w += (S * .4 - w) * n, T += (C * .25 - T) * n;
 		}
-		s.rotation.set(Math.max(-1.2, Math.min(1.2, h)), m, 0), s.position.y = Math.sin(e / 950) * 14, n.render(c, f);
+		s.rotation.set(Math.max(-1.2, Math.min(1.2, h + T)), m + w, 0), s.position.y = Math.sin(e / 950) * 14, n.render(c, f);
 	};
-	return requestAnimationFrame(S), e.append(r), p(), r.getBoundingClientRect(), e.classList.add("is3d"), !0;
+	return requestAnimationFrame(D), e.append(r), p(), r.getBoundingClientRect(), e.classList.add("is3d"), !0;
 }
 export { tl as mount };

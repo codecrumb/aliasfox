@@ -1,4 +1,4 @@
-// Draggable 3D fox for the landing hero. Built to ../src/aliasfox/page_templates/hero3d.js
+// Draggable, mouse-following 3D fox for the landing hero. Built to ../src/aliasfox/page_templates/hero3d.js
 // (npm run build:hero) and loaded by hero.js when the browser is idle. Cosmetic only: any
 // failure leaves the SVG fox in place.
 import {
@@ -70,6 +70,18 @@ export function mount(el) {
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
 
+  // turn a little toward the mouse, wherever it is on the page (added on top of drag/spring)
+  const FOLLOW_YAW = 0.4, FOLLOW_PITCH = 0.25; // radians at the window's edge
+  let aimX = 0, aimY = 0, followYaw = 0, followPitch = 0;
+  const unit = (n) => Math.max(-1, Math.min(1, n));
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const r = el.getBoundingClientRect();
+    aimX = unit(((e.clientX - r.left - r.width / 2) / innerWidth) * 2);
+    aimY = unit(((e.clientY - r.top - r.height / 2) / innerHeight) * 2);
+  });
+  document.documentElement.addEventListener('pointerleave', () => (aimX = aimY = 0));
+
   new IntersectionObserver(([e]) => (visible = e.isIntersecting)).observe(el);
   const tick = (now) => {
     requestAnimationFrame(tick);
@@ -85,8 +97,12 @@ export function mount(el) {
       const home = Math.round(yaw / (2 * Math.PI)) * 2 * Math.PI;
       yaw += (home - yaw) * 0.03 * dt;
       pitch += -pitch * 0.05 * dt;
+      // held still during a drag, so it doesn't fight the hand
+      const ease = 1 - 0.95 ** dt;
+      followYaw += (aimX * FOLLOW_YAW - followYaw) * ease;
+      followPitch += (aimY * FOLLOW_PITCH - followPitch) * ease;
     }
-    pivot.rotation.set(Math.max(-1.2, Math.min(1.2, pitch)), yaw, 0);
+    pivot.rotation.set(Math.max(-1.2, Math.min(1.2, pitch + followPitch)), yaw + followYaw, 0);
     pivot.position.y = Math.sin(now / 950) * 14;
     renderer.render(scene, camera);
   };
