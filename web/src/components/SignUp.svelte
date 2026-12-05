@@ -3,6 +3,8 @@
   import { appConfig } from '../lib/config';
   import { neonAuth } from '../lib/neonAuth';
   import { enterApp, enterWithSession, needsVerification, signInErrorText } from '../lib/signin';
+  import { toasts } from '../lib/toasts';
+  import { clearVerify, loadVerify, saveVerify } from '../lib/pendingVerify';
   import EmailCode from './EmailCode.svelte';
 
   interface Props {
@@ -14,12 +16,26 @@
   let password = $state('');
   let submitting = $state(false);
   let error = $state('');
-  let view = $state<'form' | 'code'>('form');
-  let codeFor = $state('');
+  // A reload (mobile Safari discards background tabs) resumes at the code step; the password is
+  // not kept, so after verifying we send the user to log in instead.
+  const resumed = loadVerify();
+  let view = $state<'form' | 'code'>(resumed ? 'code' : 'form');
+  let codeFor = $state(resumed ?? '');
   let codePassword = '';
   let emailInput: HTMLInputElement | undefined = $state();
 
   onMount(() => emailInput?.focus());
+
+  async function verified(): Promise<void> {
+    if (codePassword === '') {
+      clearVerify();
+      toasts.push({ kind: 'ok', text: 'Email verified. Log in to continue.' });
+      onNavigate('/login');
+      return;
+    }
+    await enterApp(codeFor, codePassword);
+    clearVerify();
+  }
 
   async function submit(e: SubmitEvent): Promise<void> {
     e.preventDefault();
@@ -33,6 +49,7 @@
       if (r.needsVerification) {
         codeFor = addr;
         codePassword = pw;
+        saveVerify(addr);
         view = 'code';
         return;
       }
@@ -43,6 +60,7 @@
         await neonAuth.sendVerificationCode(addr).catch(() => {});
         codeFor = addr;
         codePassword = pw;
+        saveVerify(addr);
         view = 'code';
         return;
       }
@@ -54,6 +72,7 @@
 
   function back(): void {
     view = 'form';
+    clearVerify();
     codePassword = '';
     password = '';
   }
@@ -68,7 +87,7 @@
 <section class="screen login" data-screen="signup" tabindex="-1" aria-label="Create an account">
   <div class="brand"><span class="mark" aria-hidden="true"></span><span>AliasFox</span></div>
   {#if view === 'code'}
-    <EmailCode email={codeFor} onVerified={() => enterApp(codeFor, codePassword)} onBack={back} />
+    <EmailCode email={codeFor} onVerified={verified} onBack={back} />
   {:else}
     <h2 class="auth-title">Create an account</h2>
     {#if !$appConfig.signupsOpen}

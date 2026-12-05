@@ -64,6 +64,7 @@ async function fillAndSubmit(e = 'me@example.com', p = 'correct horse 1!') {
 
 beforeEach(() => {
   order = [];
+  sessionStorage.clear();
   for (const fn of Object.values(n)) fn.mockReset();
   n.signIn.mockImplementation(async () => void order.push('signIn'));
   n.getToken.mockImplementation(async () => {
@@ -327,6 +328,26 @@ describe('accessibility (axe; same disabled jsdom-only rules as tests/a11y.test.
     await fillAndSubmit();
     await waitFor(() => expect(alertText()).toContain('Incorrect'));
     await clean();
+  });
+
+  it('SignUp resumes at the code step after a reload, then sends the user to log in', async () => {
+    n.signUp.mockResolvedValueOnce({ needsVerification: true });
+    render(SignUp, { onNavigate: vi.fn() });
+    await fillAndSubmit();
+    await screen.findByLabelText('Code');
+    cleanup(); // the tab was discarded: all component state is gone
+    const onNavigate = vi.fn();
+    render(SignUp, { onNavigate });
+    const code = (await screen.findByLabelText('Code')) as HTMLInputElement;
+    expect(screen.getByText('me@example.com')).toBeInTheDocument();
+    await fireEvent.input(code, { target: { value: '123456' } });
+    await fireEvent.submit(code.closest('form') as HTMLFormElement);
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledWith('/login'));
+    expect(n.verifyEmailCode).toHaveBeenCalledWith('me@example.com', '123456');
+    expect(n.signIn).not.toHaveBeenCalled();
+    cleanup();
+    render(SignUp, { onNavigate: vi.fn() });
+    expect(screen.queryByLabelText('Code')).toBeNull();
   });
 
   it('SignUp form, closed message and code step', async () => {
