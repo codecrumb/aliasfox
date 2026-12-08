@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
+from aliasfox.api import current_account
 from aliasfox.apikeys import PRESETS, ApiKeyStore, TooManyKeys
 from aliasfox.auth import client_ip, current_user, limiter_key
 from aliasfox.config import Settings
@@ -17,6 +18,7 @@ from aliasfox.oauth import (
     read_client_id, valid_challenge,
 )
 from aliasfox.ratelimit import RateLimiter
+from aliasfox.sessions import Ref
 
 MAX_URIS = 5
 MAX_NAME = 80
@@ -103,7 +105,7 @@ def build_oauth_router(
         return {"name": name, "redirect_host": urlsplit(redirect_uri).netloc}
 
     @router.post("/api/oauth/approve")
-    def approve(body: Approve, request: Request, user_id: User):
+    def approve(body: Approve, request: Request, who: Annotated[Ref, Depends(current_account)]):
         if (off := disabled()) is not None:
             return off
         try:
@@ -119,7 +121,10 @@ def build_oauth_router(
         extra = {"state": body.state} if body.state is not None else {}
         if body.decision == "deny":
             return {"redirect": append_query(body.redirect_uri, {"error": "access_denied", **extra})}
-        code = codes.put(Grant(user_id, PRESETS[body.preset], body.client_id, body.redirect_uri, body.code_challenge, name))
+        code = codes.put(Grant(
+            who.user_id, PRESETS[body.preset], body.client_id, body.redirect_uri, body.code_challenge,
+            name, account_id=who.account_id,
+        ))
         return {"redirect": append_query(body.redirect_uri, {"code": code, **extra})}
 
     @router.post("/oauth/register")
@@ -195,7 +200,8 @@ def build_oauth_router(
                 or not pkce_ok(f["code_verifier"], grant.challenge)):
             return fail(400, "invalid_grant", "The authorization code is invalid, expired or already used")
         try:
-            key, _ = store.create(grant.user_id, f"{grant.name[:71]} (OAuth)", grant.scopes, preset=None)
+            key, _ = store.create(grant.user_id, f"{grant.name[:71]} (OAuth)", grant.scopes, preset=None,
+                                  account_id=grant.account_id)
         except TooManyKeys:
             return fail(400, "invalid_request", "Too many API keys. Delete an old key and try again.")
         return JSONResponse(

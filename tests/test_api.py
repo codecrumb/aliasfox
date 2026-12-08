@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from helpers import make_store
 
-from aliasfox.sessions import SessionUnreadable
+from aliasfox.sessions import Ref, SessionUnreadable
 from aliasfox.apple.hme import Alias, HmeError, SessionExpired
 from aliasfox.auth import COOKIE_NAME
 from aliasfox.config import Settings
@@ -45,6 +45,8 @@ class FakeService:
         self.hme_available = True
 
     def _rec(self, name, *args, **kw):
+        # a Ref for the first account is recorded as the bare user id
+        args = tuple(a.user_id if isinstance(a, Ref) and a.account_id == 1 else a for a in args)
         self.calls.append((name, args, kw))
         if self.error:
             raise self.error

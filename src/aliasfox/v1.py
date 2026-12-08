@@ -12,6 +12,7 @@ from aliasfox.apple.hme import Alias, HmeError, SessionExpired
 from aliasfox.createguard import CreateGuard
 from aliasfox.keyauth import KeyAuth
 from aliasfox.service import AliasService
+from aliasfox.sessions import Ref, ref
 
 
 class CreateLimited(Exception):
@@ -26,9 +27,11 @@ class CreateBody(BaseModel):
 
 
 async def create_alias(
-    service: AliasService, guard: CreateGuard, user_id: int, label: str, note: str = ""
+    service: AliasService, guard: CreateGuard, who: int | Ref, label: str, note: str = ""
 ) -> Alias:
     """Generate + reserve one alias under the shared create budget (two hits, like the UI)."""
+    who = ref(who)
+    user_id = who.user_id  # budgets are per user, whatever the account
 
     def hit() -> None:
         if (wait := guard.check(user_id)) is not None:
@@ -37,14 +40,14 @@ async def create_alias(
     try:
         hit()
         try:
-            hme = await service.generate(user_id)
+            hme = await service.generate(who)
             hit()
-            alias = await service.reserve(user_id, hme, label, note)
+            alias = await service.reserve(who, hme, label, note)
         except HmeError as exc:
             if str(exc.code) != "-41003":
                 raise
-            hme = await service.generate(user_id)  # Apple asked for a fresh address; no new budget hit
-            alias = await service.reserve(user_id, hme, label, note)
+            hme = await service.generate(who)  # Apple asked for a fresh address; no new budget hit
+            alias = await service.reserve(who, hme, label, note)
     except SessionExpired:
         raise  # the user's session, not an Apple outage: no cooldown
     except HmeError:
@@ -88,30 +91,30 @@ def build_v1_router(service: AliasService, key_auth: KeyAuth, guard: CreateGuard
         return {
             "name": key.name,
             "scopes": sorted(key.scopes),
-            "connected": await service.is_connected(key.user_id),
+            "connected": await service.is_connected(Ref(key.user_id, key.account_id)),
         }
 
     @router.get("/aliases")
     async def list_aliases(key: Read):
-        return [alias_json(a) for a in await service.list_aliases(key.user_id)]
+        return [alias_json(a) for a in await service.list_aliases(Ref(key.user_id, key.account_id))]
 
     @router.post("/aliases", status_code=201)
     async def create(body: CreateBody, key: Create):
-        return alias_json(await create_alias(service, guard, key.user_id, body.label, body.note))
+        return alias_json(await create_alias(service, guard, Ref(key.user_id, key.account_id), body.label, body.note))
 
     @router.patch("/aliases/{alias_id}")
     async def patch(alias_id: AliasId, body: PatchBody, key: Edit):
-        await service.update(key.user_id, alias_id, body.label, body.note)
+        await service.update(Ref(key.user_id, key.account_id), alias_id, body.label, body.note)
         return {"ok": True}
 
     @router.post("/aliases/{alias_id}/active")
     async def set_active(alias_id: AliasId, body: ActiveBody, key: Deactivate):
-        await service.set_active(key.user_id, alias_id, body.active)
+        await service.set_active(Ref(key.user_id, key.account_id), alias_id, body.active)
         return {"ok": True}
 
     @router.delete("/aliases/{alias_id}")
     async def delete(alias_id: AliasId, key: Delete):
-        await service.delete(key.user_id, alias_id)
+        await service.delete(Ref(key.user_id, key.account_id), alias_id)
         return {"ok": True}
 
     return router

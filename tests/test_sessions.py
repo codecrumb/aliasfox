@@ -59,7 +59,7 @@ def _wrapped(engine, user_id):
 
 def _put_blob(engine, blob, user_id=1):
     with Session(engine) as s, s.begin():
-        row = s.get(AppleSessionRow, user_id)
+        row = s.get(AppleSessionRow, (user_id, 1))
         if row is None:
             s.add(AppleSessionRow(user_id=user_id, blob=blob))
         else:
@@ -143,7 +143,7 @@ def test_save_for_unknown_user_raises(store, engine):
         store.save(999, _state())
     with Session(engine) as s:
         assert s.get(User, 999) is None
-        assert s.get(AppleSessionRow, 999) is None
+        assert s.get(AppleSessionRow, (999, 1)) is None
 
 
 def test_missing_wrapped_key_is_unreadable(store, users, engine):

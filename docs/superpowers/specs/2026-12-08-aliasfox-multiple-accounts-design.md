@@ -11,8 +11,10 @@ chip at the top right. One account is shown at a time; there is no merged list.
 
 - `apple_sessions` primary key becomes `(user_id, account_id)`, plus `name VARCHAR(40)` and `created_at`.
 - Existing rows become `account_id = 1`. Their encryption AAD stays `str(user_id)`, so nothing is re-encrypted.
-- New accounts get a random `account_id` in [2, 2^31-1], so a removed id is not handed out again (a stale tab,
-  cache or key must never land on a different account). Their AAD is `"<user_id>:<account_id>"`.
+- A user with no accounts gets `account_id = 1` (seeding and old clients keep working; same as today's
+  disconnect then connect). Every additional account gets a random id in [2, 2^31-1], AAD
+  `"<user_id>:<account_id>"`, so a removed id is not handed to a different account. Disconnecting revokes the
+  account's keys, so a reused id 1 never inherits them.
 - `api_keys.account_id INTEGER NOT NULL DEFAULT 1`.
 - At most 5 accounts per user.
 

@@ -6,9 +6,9 @@ import time
 from typing import Annotated
 
 from fastapi.exceptions import RequestValidationError
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from aliasfox.apple.connect import AppleUnreachable, InvalidCookie, connect_with_cookie
@@ -27,8 +27,16 @@ from aliasfox.auth import COOKIE_NAME, _cookie_secure, client_ip, current_user, 
 from aliasfox.createguard import CreateGuard
 from aliasfox.crypto import derive_cache_key
 from aliasfox.ratelimit import RateLimiter
-from aliasfox.service import AccountDeleted, AliasService, HmeUnavailable, NotConnected
-from aliasfox.sessions import SessionStore, SessionUnreadable
+from aliasfox.service import (
+    AccountDeleted,
+    AccountNotFound,
+    AliasService,
+    HmeUnavailable,
+    NotConnected,
+    TooManyAccounts,
+    WrongAppleAccount,
+)
+from aliasfox.sessions import Ref, SessionStore, SessionUnreadable
 from aliasfox.users import UserDirectory
 
 APPLE_WINDOW_SECONDS = 15 * 60
@@ -50,6 +58,39 @@ def default_create_guard() -> CreateGuard:
     return CreateGuard(per_user=CREATE_PER_MINUTE, clock=lambda: _now())
 
 AliasId = Annotated[str, Path(min_length=1, max_length=128)]
+
+
+ACCOUNT_HEADER = "X-AliasFox-Account"
+
+
+def requested_account(
+    value: Annotated[str | None, Header(alias=ACCOUNT_HEADER)] = None,
+) -> int | None:
+    """The account id named by the request header, unchecked. Absent: None."""
+    if value is None:
+        return None
+    if not (value.isascii() and value.isdigit() and len(value) <= 10 and 0 < int(value) < 2**31):
+        raise HTTPException(404, "account_not_found")
+    return int(value)
+
+
+def current_account(
+    request: Request,
+    user_id: Annotated[int, Depends(current_user)],
+    wanted: Annotated[int | None, Depends(requested_account)],
+) -> Ref:
+    """The signed-in user's chosen Apple account. A named account that is not
+    theirs is refused, never replaced. No header: their oldest account."""
+    ids = [a for a, _ in request.app.state.session_store.accounts(user_id)]
+    if wanted is None:
+        return Ref(user_id, ids[0] if ids else 1)
+    if wanted not in ids:
+        raise HTTPException(404, "account_not_found")
+    return Ref(user_id, wanted)
+
+
+class RenameBody(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
 class ReserveBody(BaseModel):
@@ -138,7 +179,7 @@ def build_router(
     cookie_ip = RateLimiter(VERIFY_PER_IP, APPLE_WINDOW_SECONDS)
     global_key = "global"
     guard = create_guard or default_create_guard()
-    last_refresh: dict[int, float] = {}
+    last_refresh: dict[Ref, float] = {}
     if limiters is not None:
         limiters.extend(
             (login_ip, login_global, login_user, verify_ip, cookie_ip)
@@ -157,6 +198,8 @@ def build_router(
 
     router = APIRouter(prefix="/api")
     User = Annotated[int, Depends(current_user)]
+    Account = Annotated[Ref, Depends(current_account)]
+    Target = Annotated[int | None, Depends(requested_account)]
 
     @router.get("/config")
     def public_config():
@@ -181,69 +224,69 @@ def build_router(
         }
 
     @router.get("/aliases")
-    async def list_aliases(user_id: User, refresh: bool = False):
+    async def list_aliases(who: Account, refresh: bool = False):
         if refresh:
             now = _now()
-            last = last_refresh.get(user_id)
+            last = last_refresh.get(who)
             if last is not None and now - last < REFRESH_MIN_INTERVAL:
                 refresh = False  # too soon: serve the cache
             else:
-                last_refresh[user_id] = now
-        return [alias_json(a) for a in await service.list_aliases(user_id, refresh=refresh)]
+                last_refresh[who] = now
+        return [alias_json(a) for a in await service.list_aliases(who, refresh=refresh)]
 
     @router.post("/aliases/generate")
-    async def generate(user_id: User):
-        if (limited := _create_limited(user_id)) is not None:
+    async def generate(who: Account):
+        if (limited := _create_limited(who.user_id)) is not None:
             return limited
         try:
-            return {"hme": await service.generate(user_id)}
+            return {"hme": await service.generate(who)}
         except SessionExpired:
             raise  # the user's session, not an Apple outage: no cooldown
         except HmeError:
-            guard.record_error(user_id)
+            guard.record_error(who.user_id)
             raise
 
     @router.post("/aliases")
-    async def reserve(body: ReserveBody, user_id: User):
-        if (limited := _create_limited(user_id)) is not None:
+    async def reserve(body: ReserveBody, who: Account):
+        if (limited := _create_limited(who.user_id)) is not None:
             return limited
         try:
-            alias = await service.reserve(user_id, body.hme, body.label, body.note)
+            alias = await service.reserve(who, body.hme, body.label, body.note)
         except SessionExpired:
             raise  # the user's session, not an Apple outage: no cooldown
         except HmeError:
-            guard.record_error(user_id)
+            guard.record_error(who.user_id)
             raise
-        guard.record_success(user_id)
+        guard.record_success(who.user_id)
         return alias_json(alias)
 
     @router.patch("/aliases/{alias_id}")
-    async def patch(alias_id: AliasId, body: PatchBody, user_id: User):
-        await service.update(user_id, alias_id, body.label, body.note)
+    async def patch(alias_id: AliasId, body: PatchBody, who: Account):
+        await service.update(who, alias_id, body.label, body.note)
         return {"ok": True}
 
     @router.post("/aliases/{alias_id}/active")
-    async def set_active(alias_id: AliasId, body: ActiveBody, user_id: User):
-        await service.set_active(user_id, alias_id, body.active)
+    async def set_active(alias_id: AliasId, body: ActiveBody, who: Account):
+        await service.set_active(who, alias_id, body.active)
         return {"ok": True}
 
     @router.delete("/aliases/{alias_id}")
-    async def delete(alias_id: AliasId, user_id: User):
-        await service.delete(user_id, alias_id)
+    async def delete(alias_id: AliasId, who: Account):
+        await service.delete(who, alias_id)
         return {"ok": True}
 
     @router.get("/forward-to")
-    async def forward_options(user_id: User):
-        options, selected = await service.forward_options(user_id)
+    async def forward_options(who: Account):
+        options, selected = await service.forward_options(who)
         return {"options": options, "selected": selected}
 
     @router.put("/forward-to")
-    async def forward_to(body: ForwardBody, user_id: User):
-        await service.set_forward_to(user_id, body.address)
+    async def forward_to(body: ForwardBody, who: Account):
+        await service.set_forward_to(who, body.address)
         return {"ok": True}
 
     @router.get("/status")
-    async def status(user_id: User):
+    async def status(who: Account):
         body: dict = {
             "connected": False,
             "hme_available": None,
@@ -251,11 +294,11 @@ def build_router(
             "auth_enabled": settings.auth_required,
         }
         try:
-            connected = await service.is_connected(user_id)
+            connected = await service.is_connected(who)
             body["connected"] = connected
             if connected:
                 try:
-                    body["hme_available"] = await service.availability(user_id)
+                    body["hme_available"] = await service.availability(who)
                 except NotConnected:
                     body["hme_available"] = None
         except SessionUnreadable:
@@ -263,9 +306,9 @@ def build_router(
         return body
 
     @router.post("/status/recheck")
-    async def status_recheck(user_id: User):
+    async def status_recheck(who: Account):
         """Ask Apple again whether Hide My Email is enabled (iCloud+) for this account."""
-        return {"connected": True, "hme_available": await service.recheck(user_id)}
+        return {"connected": True, "hme_available": await service.recheck(who)}
 
     # --- Apple connect -------------------------------------------------------
     # Limiter slots are reserved BEFORE touching Apple and are NOT given back on
@@ -273,7 +316,7 @@ def build_router(
     # account). They are released only if the attempt never reached Apple.
 
     @router.post("/connect/cookie")
-    async def connect_cookie(body: CookieBody, request: Request, user_id: User):
+    async def connect_cookie(body: CookieBody, request: Request, user_id: User, target: Target):
         key = key_of(request)
         if not cookie_ip.hit(key):
             return _rate_limited(cookie_ip.retry_after(key))
@@ -284,11 +327,13 @@ def build_router(
             return JSONResponse(
                 {"detail": "invalid_cookie", "message": str(exc)}, status_code=400
             )
-        await service.replace_session(user_id, state, expected_account_gen=account_gen)
-        return {"status": "ok"}
+        account_id = await service.connect(
+            user_id, state, target=target, expected_account_gen=account_gen
+        )
+        return {"status": "ok", "account_id": account_id}
 
     @router.post("/connect/login")
-    async def connect_login(body: AppleLoginBody, request: Request, user_id: User):
+    async def connect_login(body: AppleLoginBody, request: Request, user_id: User, target: Target):
         key = key_of(request)
         if not login_ip.hit(key):
             return _rate_limited(login_ip.retry_after(key))
@@ -316,21 +361,23 @@ def build_router(
                 login_user.release(user_key)
             raise
         if result.status == "ok":
-            await service.replace_session(
-                user_id, result.state, expected_account_gen=account_gen
+            account_id = await service.connect(
+                user_id, result.state, target=target, expected_account_gen=account_gen
             )
-            return {"status": "ok"}
+            return {"status": "ok", "account_id": account_id}
         return {"status": "needs_2fa", "flow_id": result.flow_id}
 
     @router.post("/connect/verify")
-    async def connect_verify(body: VerifyBody, request: Request, user_id: User):
+    async def connect_verify(body: VerifyBody, request: Request, user_id: User, target: Target):
         key = key_of(request)
         if not verify_ip.hit(key):
             return _rate_limited(verify_ip.retry_after(key))
         account_gen = service.account_generation(user_id)
         state = await run_in_threadpool(login_flow.verify, user_id, body.flow_id, body.code)
-        await service.replace_session(user_id, state, expected_account_gen=account_gen)
-        return {"status": "ok"}
+        account_id = await service.connect(
+            user_id, state, target=target, expected_account_gen=account_gen
+        )
+        return {"status": "ok", "account_id": account_id}
 
     @router.post("/connect/resend")
     async def connect_resend(body: ResendBody, request: Request, user_id: User):
@@ -341,10 +388,35 @@ def build_router(
         return {"status": "ok"}
 
     @router.delete("/connect")
-    async def disconnect(user_id: User):
-        await run_in_threadpool(login_flow.cancel_user, user_id)
-        await service.disconnect(user_id)
+    async def disconnect(request: Request, who: Account):
+        await run_in_threadpool(login_flow.cancel_user, who.user_id)
+        await service.disconnect(who)
+        last_refresh.pop(who, None)
+        keys = getattr(request.app.state, "api_keys", None)
+        if keys is not None:
+            await run_in_threadpool(keys.delete_for_account, who.user_id, who.account_id)
+            if key_auth is not None:
+                key_auth.invalidate_user(who.user_id)
         return {"status": "disconnected"}
+
+    @router.get("/accounts")
+    async def list_accounts(user_id: User):
+        out = []
+        for account_id, name in await service.accounts(user_id):
+            try:
+                available = await service.availability(Ref(user_id, account_id))
+            except (NotConnected, SessionUnreadable):
+                available = None
+            out.append({"id": account_id, "name": name, "hme_available": available})
+        return out
+
+    @router.patch("/accounts/{account_id}")
+    def rename_account(
+        account_id: Annotated[int, Path(ge=1, le=2**31 - 1)], body: RenameBody, user_id: User
+    ):
+        if not store.rename(Ref(user_id, account_id), body.name):
+            raise HTTPException(404, "account_not_found")
+        return {"ok": True}
 
     if settings.aliasfox_mode == "multi" and directory is not None:
         # Multi mode only: in single mode this would delete the owner row.
@@ -355,8 +427,9 @@ def build_router(
             # the rows go, so nothing can write a session for a deleted user.
             await service.purge(user_id)  # first: connects already in flight now fail
             await run_in_threadpool(login_flow.cancel_user, user_id)
-            await service.disconnect(user_id)
-            last_refresh.pop(user_id, None)
+            await service.disconnect_all(user_id)
+            for who in [r for r in last_refresh if r.user_id == user_id]:
+                del last_refresh[who]
             guard.reset_user(user_id)
             if key_auth is not None:
                 key_auth.invalidate_user(user_id)  # hot-cached keys must not outlive the rows
@@ -398,6 +471,18 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AccountDeleted)
     async def account_deleted(request: Request, exc: AccountDeleted):
         return JSONResponse({"detail": "account_deleted"}, status_code=409)
+
+    @app.exception_handler(AccountNotFound)
+    async def account_not_found(request: Request, exc: AccountNotFound):
+        return JSONResponse({"detail": "account_not_found"}, status_code=404)
+
+    @app.exception_handler(WrongAppleAccount)
+    async def wrong_apple_account(request: Request, exc: WrongAppleAccount):
+        return JSONResponse({"detail": "wrong_apple_account"}, status_code=409)
+
+    @app.exception_handler(TooManyAccounts)
+    async def too_many_accounts(request: Request, exc: TooManyAccounts):
+        return JSONResponse({"detail": "too_many_accounts"}, status_code=409)
 
     @app.exception_handler(NotConnected)
     async def not_connected(request: Request, exc: NotConnected):

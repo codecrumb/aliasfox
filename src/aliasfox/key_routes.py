@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from aliasfox.api import current_account
 from aliasfox.apikeys import PRESETS, SCOPES, ApiKeyStore, KeyInfo, TooManyKeys
 from aliasfox.auth import current_user
 from aliasfox.keyauth import KeyAuth
+from aliasfox.sessions import Ref
 
 Scope = Literal["read", "create", "edit", "deactivate", "delete"]
 
@@ -29,6 +31,7 @@ class NewKey(BaseModel):
 def _view(info: KeyInfo) -> dict:
     return {
         "id": info.id,
+        "account_id": info.account_id,
         "name": info.name,
         "preset": info.preset,
         "scopes": [s for s in SCOPES if s in info.scopes],
@@ -48,11 +51,14 @@ def build_key_router(store: ApiKeyStore, key_auth: KeyAuth) -> APIRouter:
         return [_view(k) for k in store.list_for_user(user_id)]
 
     @router.post("", status_code=201)
-    def create_key(body: NewKey, user_id: User):
+    def create_key(body: NewKey, who: Annotated[Ref, Depends(current_account)]):
         scopes = PRESETS[body.preset] if body.preset else body.scopes
         expires = datetime.now(timezone.utc) + timedelta(days=body.expires_days) if body.expires_days else None
         try:
-            key, info = store.create(user_id, body.name, scopes, preset=body.preset, expires_at=expires)
+            key, info = store.create(
+                who.user_id, body.name, scopes, preset=body.preset, expires_at=expires,
+                account_id=who.account_id,
+            )
         except TooManyKeys:
             return JSONResponse({"detail": "too_many_keys"}, status_code=409)
         return {**_view(info), "key": key}

@@ -34,7 +34,10 @@ class User(Base):
 class AppleSessionRow(Base):
     __tablename__ = "apple_sessions"
 
-    user_id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    account_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    name: Mapped[str] = mapped_column(String(40), default="Account 1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     blob: Mapped[bytes] = mapped_column(LargeBinary)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -46,6 +49,7 @@ class ApiKeyRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(index=True)
+    account_id: Mapped[int] = mapped_column(default=1, server_default="1")
     name: Mapped[str] = mapped_column(String(80))
     preset: Mapped[str | None] = mapped_column(default=None)
     scopes: Mapped[str]

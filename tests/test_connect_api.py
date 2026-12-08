@@ -90,9 +90,13 @@ class FakeService:
         self.replaced.append(user_id)
         self.store.save(user_id, state)
 
-    async def disconnect(self, user_id):
-        self.disconnected.append(user_id)
-        self.store.delete(user_id)
+    async def connect(self, user_id, state, *, target=None, expected_account_gen=None):
+        await self.replace_session(user_id, state)
+        return 1
+
+    async def disconnect(self, who):
+        self.disconnected.append(who.user_id)
+        self.store.delete(who)
 
     async def is_connected(self, user_id):
         return True
@@ -134,7 +138,7 @@ def fake_connect(text, **kw):
 def test_connect_cookie_stores_session(env, monkeypatch):
     monkeypatch.setattr(api_mod, "connect_with_cookie", fake_connect)
     r = env.client.post("/api/connect/cookie", json={"cookie": "X-APPLE-WEBAUTH-USER=v"})
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "account_id": 1}
     assert env.store.load(1).webservices_url == "https://p1.icloud.com"
     assert env.svc.replaced == [1]
 
@@ -160,7 +164,7 @@ def test_login_needs_2fa_then_verify_stores_session(env):
     assert body["status"] == "needs_2fa" and body["flow_id"]
     assert env.store.load(1) is None
     r2 = env.client.post("/api/connect/verify", json={"flow_id": body["flow_id"], "code": CODE})
-    assert r2.status_code == 200 and r2.json() == {"status": "ok"}
+    assert r2.status_code == 200 and r2.json() == {"status": "ok", "account_id": 1}
     st = env.store.load(1)
     assert st.cookies == {"X-APPLE-WEBAUTH-USER": COOKIE_VALUE}
     assert st.webservices_url == "https://p1-maildomainws.icloud.com"
@@ -192,7 +196,7 @@ def test_resend_cap_is_429_and_does_not_end_the_flow(env):
 def test_login_without_2fa_saves_immediately(env):
     env.api_cls.requires_2fa = False
     r = env.client.post("/api/connect/login", json=LOGIN)
-    assert r.json() == {"status": "ok"}
+    assert r.json() == {"status": "ok", "account_id": 1}
     assert env.store.load(1) is not None
 
 
@@ -352,7 +356,7 @@ def test_hsa2_both_flags_end_to_end(env):
     env.api_cls.requires_2sa = True
     fid = env.client.post("/api/connect/login", json=LOGIN).json()["flow_id"]
     r = env.client.post("/api/connect/verify", json={"flow_id": fid, "code": CODE})
-    assert r.json() == {"status": "ok"}
+    assert r.json() == {"status": "ok", "account_id": 1}
 
 
 LONG_PW = "L0ngSecretPw" * 100

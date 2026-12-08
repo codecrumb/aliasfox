@@ -202,11 +202,11 @@ def test_ensure_single_user_same_secret_keeps_key_and_session(engine, ring):
     store.save(DEFAULT_USER_ID, state)
     wrapped = _wrapped(engine, DEFAULT_USER_ID)
     with Session(engine) as s:
-        blob = s.get(AppleSessionRow, DEFAULT_USER_ID).blob
+        blob = s.get(AppleSessionRow, (DEFAULT_USER_ID, 1)).blob
     users.ensure_single_user()
     assert _wrapped(engine, DEFAULT_USER_ID) == wrapped
     with Session(engine) as s:
-        assert s.get(AppleSessionRow, DEFAULT_USER_ID).blob == blob
+        assert s.get(AppleSessionRow, (DEFAULT_USER_ID, 1)).blob == blob
     assert store.load(DEFAULT_USER_ID) == state
 
 

@@ -31,6 +31,7 @@ class TooManyKeys(Exception):
 class KeyInfo:
     id: int
     user_id: int
+    account_id: int
     name: str
     preset: str | None
     scopes: frozenset[str]
@@ -49,6 +50,7 @@ def _info(row: ApiKeyRow) -> KeyInfo:
     return KeyInfo(
         id=row.id,
         user_id=row.user_id,
+        account_id=row.account_id,
         name=row.name,
         preset=row.preset,
         scopes=frozenset(s for s in row.scopes.split(",") if s in SCOPES),
@@ -74,6 +76,7 @@ class ApiKeyStore:
         scopes: Iterable[str],
         preset: str | None = None,
         expires_at: datetime | None = None,
+        account_id: int = 1,
     ) -> tuple[str, KeyInfo]:
         scope_set = set(scopes)
         name = name.strip()
@@ -87,6 +90,7 @@ class ApiKeyStore:
                 raise TooManyKeys()
             row = ApiKeyRow(
                 user_id=user_id,
+                account_id=account_id,
                 name=name[:80],
                 preset=preset,
                 scopes=",".join(x for x in SCOPES if x in scope_set),
@@ -141,6 +145,12 @@ class ApiKeyStore:
     def delete_for_user(self, user_id: int) -> int:
         with self._sessions.begin() as s:
             return s.execute(delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id)).rowcount
+
+    def delete_for_account(self, user_id: int, account_id: int) -> int:
+        with self._sessions.begin() as s:
+            return s.execute(
+                delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id, ApiKeyRow.account_id == account_id)
+            ).rowcount
 
     def delete_for_subjects(self, subjects: frozenset[str]) -> int:
         if not subjects:

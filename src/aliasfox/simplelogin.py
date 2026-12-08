@@ -11,6 +11,7 @@ from aliasfox.keyauth import KeyAuth, KeyAuthError
 from aliasfox.service import AliasService, NotConnected
 from aliasfox.sessions import SessionUnreadable
 from aliasfox.v1 import CreateLimited, create_alias
+from aliasfox.sessions import Ref
 
 
 def _err(status: int, text: str, retry_after: int | None = None) -> JSONResponse:
@@ -48,7 +49,7 @@ def build_simplelogin_router(
         note = _clean(note)[:2048] if isinstance(note, str) else ""
         label = _clean(hostname).strip()[:256] or "Bitwarden"
         try:
-            alias = await create_alias(service, guard, key.user_id, label, note)
+            alias = await create_alias(service, guard, Ref(key.user_id, key.account_id), label, note)
         except CreateLimited as e:
             return _err(429, f"Too many addresses created. Try again in {max(1, e.retry_after)} seconds.", e.retry_after)
         except (NotConnected, SessionExpired, SessionUnreadable):

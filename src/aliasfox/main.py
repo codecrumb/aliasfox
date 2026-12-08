@@ -141,6 +141,7 @@ def create_app(
         redirect_slashes=False,  # no scheme-downgrading redirects
     )
     app.state.alias_service = service  # logout and the lifespan sweep drop its cache
+    app.state.session_store = store  # current_account checks ownership against it
     install_auth(app, settings, epochs, password_login=not multi)
     if api_keys is not None:
         app.state.api_keys = api_keys

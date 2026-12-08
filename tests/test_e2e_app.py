@@ -73,7 +73,7 @@ def test_connect_list_restart_and_no_plaintext(tmp_path, monkeypatch):
     with build(tmp_path, monkeypatch) as client:
         assert client.get("/api/aliases").status_code == 409  # not connected yet
         r = client.post("/api/connect/cookie", json={"cookie": COOKIE})
-        assert r.status_code == 200 and r.json() == {"status": "ok"}
+        assert r.status_code == 200 and r.json() == {"status": "ok", "account_id": 1}
         r = client.get("/api/aliases")
         assert r.status_code == 200
         assert [a["hme"] for a in r.json()] == ["fox@icloud.com"]

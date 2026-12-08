@@ -107,6 +107,7 @@ class Grant:
     redirect_uri: str
     challenge: str
     name: str
+    account_id: int = 1
 
 
 class CodeStore:

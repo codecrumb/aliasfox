@@ -22,6 +22,7 @@ from aliasfox.auth import COOKIE_NAME
 from aliasfox.config import Settings
 from aliasfox.crypto import derive_cache_key
 from aliasfox.keys import KeyRing
+from aliasfox.sessions import Ref
 
 LOGIN = {"password": "apple-pw-SECRET"}
 
@@ -146,8 +147,10 @@ def test_user_id_in_body_query_header_path_is_ignored(env, ab):
     assert acct_a["forward_to"] == "a-new@real.example"
     b_untouched()
 
-    assert call("POST", "/api/connect/cookie", {"cookie": "acct-a2"}).status_code == 200
-    assert env.store.load(a).cookies == {"acct": "acct-a2"}
+    r = call("POST", "/api/connect/cookie", {"cookie": "acct-a2"})  # adds a second account to A
+    assert r.status_code == 200
+    assert env.store.load(Ref(a, r.json()["account_id"])).cookies == {"acct": "acct-a2"}
+    assert env.store.load(a).cookies == {"acct": "acct-a"}
     b_untouched()
 
     r = call("POST", "/api/connect/login", {"apple_id": "acct-a3", **LOGIN})
@@ -156,11 +159,13 @@ def test_user_id_in_body_query_header_path_is_ignored(env, ab):
     assert call("POST", "/api/connect/resend", {"flow_id": flow_id}).status_code == 200
     r = call("POST", "/api/connect/verify", {"flow_id": flow_id, "code": APPLE_CODE})
     assert r.status_code == 200, r.text
-    assert env.store.load(a).cookies == {"acct": "acct-a3"}
+    assert env.store.load(Ref(a, r.json()["account_id"])).cookies == {"acct": "acct-a3"}
     b_untouched()
 
-    assert call("DELETE", "/api/connect", {}).status_code == 200
-    assert env.store.load(a) is None
+    for _ in range(3):  # each call disconnects A's oldest remaining account
+        assert call("DELETE", "/api/connect", {}).status_code == 200
+        b_untouched()
+    assert env.store.accounts(a) == []
     assert cb.get("/api/status").json()["connected"] is True
     b_untouched()
 
@@ -302,12 +307,12 @@ def test_logout_drops_that_users_alias_cache_only(env, ab):
     ca, a, cb, b = ab
     ca.get("/api/aliases")
     cb.get("/api/aliases")
-    assert {a, b} <= set(env.service._cache)
+    assert {Ref(a), Ref(b)} <= set(env.service._cache)
     assert ca.post("/api/auth/logout").status_code == 200
-    assert a not in env.service._cache and b in env.service._cache
+    assert Ref(a) not in env.service._cache and Ref(b) in env.service._cache
     # a stale or missing cookie drops nothing
     env.anonymous().post("/api/auth/logout")
-    assert b in env.service._cache
+    assert Ref(b) in env.service._cache
 
 
 def test_cache_key_differs_per_user_and_changes_on_logout(env, ab):

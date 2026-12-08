@@ -12,7 +12,7 @@ from aliasfox.apple.connect import InvalidCookie
 from aliasfox.apple.hme import Alias, HmeError, SessionExpired
 from aliasfox.db import AppleSessionRow, init_db
 from aliasfox.service import AliasService, HmeUnavailable, NotConnected
-from aliasfox.sessions import AppleSessionState, SessionUnreadable
+from aliasfox.sessions import AppleSessionState, Ref, SessionUnreadable
 
 
 def make_alias(i=0):
@@ -353,10 +353,10 @@ async def test_forget_drops_list_cache_only_for_that_user():
     from aliasfox.service import AliasService
 
     svc = AliasService(object())
-    svc._cache[1] = (0.0, [])
-    svc._cache[2] = (0.0, [])
+    for who in (Ref(1), Ref(1, 7), Ref(2)):
+        svc._cache[who] = (0.0, [])
     await svc.forget(1)
-    assert 1 not in svc._cache and 2 in svc._cache
+    assert set(svc._cache) == {Ref(2)}
 
 
 # --- B1: session writes through the service, generation guard -----------------------
@@ -447,7 +447,7 @@ async def test_concurrent_reconnect_beats_slow_rotating_call(svc, store, tracker
 
 async def test_unreadable_session_raises_session_unreadable(store, tracker, clock):
     with store._sessions.begin() as s:  # corrupt the stored blob
-        s.get(AppleSessionRow, 1).blob = b"\x00" * 64
+        s.get(AppleSessionRow, (1, 1)).blob = b"\x00" * 64
     cls = type("F", (FakeClient,), {"tracker": tracker})
     svc = AliasService(store, client_factory=cls, clock=clock)
     with pytest.raises(SessionUnreadable):
@@ -465,7 +465,7 @@ async def test_evict_expired_drops_only_entries_past_ttl(svc, clock):
     await svc.list_aliases(2)
     clock.t += 31  # user 1's list is 61 s old, user 2's 31 s
     assert svc.evict_expired() == 1
-    assert 1 not in svc._cache and 2 in svc._cache
+    assert Ref(1) not in svc._cache and Ref(2) in svc._cache
     clock.t += 30
     assert svc.evict_expired() == 1
     assert svc._cache == {}

@@ -22,7 +22,7 @@ def test_create_returns_key_once_and_list_has_no_key(env):
     assert r.status_code == 201
     body = r.json()
     assert body["key"].startswith("afk_") and body["name"] == "laptop"
-    assert set(body) == {"id", "name", "preset", "scopes", "prefix", "created_at", "last_used_at", "expires_at", "key"}
+    assert set(body) == {"id", "account_id", "name", "preset", "scopes", "prefix", "created_at", "last_used_at", "expires_at", "key"}
     assert body["expires_at"] is not None and body["last_used_at"] is None
     listed = c.get("/api/keys")
     assert listed.status_code == 200 and len(listed.json()) == 1
