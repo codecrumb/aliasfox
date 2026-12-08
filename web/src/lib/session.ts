@@ -1,6 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { ApiError, api } from './api';
 import { neonAuth, type NeonDeleteResult } from './neonAuth';
+import { selectAccount } from './selected';
 import type { SessionInfo, SessionState, StatusInfo } from './types';
 
 export interface SessionSnapshot {
@@ -29,6 +30,7 @@ const initial: SessionSnapshot = {
 
 const store = writable<SessionSnapshot>({ ...initial });
 const logoutCallbacks = new Set<() => void>();
+const switchCallbacks = new Set<() => void>();
 
 function patch(p: Partial<SessionSnapshot>): void {
   store.update((s) => ({ ...s, ...p }));
@@ -69,6 +71,7 @@ async function boot(): Promise<void> {
     });
     const st = await api.status();
     if (g !== gen) return;
+    if (st !== null && typeof st === 'object' && typeof st.account_id === 'number') selectAccount(st.account_id);
     if (st === null || typeof st !== 'object' || typeof st.connected !== 'boolean') {
       patch({ state: 'error', errorText: UNEXPECTED });
     } else if (st.connected) {
@@ -82,7 +85,10 @@ async function boot(): Promise<void> {
     }
   } catch (e) {
     if (g !== gen) return;
-    if (e instanceof ApiError && e.detail === 'not_authenticated') {
+    if (e instanceof ApiError && e.detail === 'account_not_found') {
+      selectAccount(null); // it was removed elsewhere: ask again without naming one
+      await boot();
+    } else if (e instanceof ApiError && e.detail === 'not_authenticated') {
       patch({ state: 'login', cacheKey: null, reason: null, errorText: null, hmeAvailable: null });
     } else if (e instanceof ApiError && e.detail === 'not_connected') {
       patch({ state: 'connect', reason: null, hmeAvailable: null });
@@ -90,6 +96,13 @@ async function boot(): Promise<void> {
       patch({ state: 'error', errorText: detailOf(e), hmeAvailable: null });
     }
   }
+}
+
+/** Reloads from scratch through 'loading', so the palette unmounts and loads the list again. */
+async function restart(): Promise<void> {
+  ++gen;
+  patch({ state: 'loading', reason: null, errorText: null, hmeAvailable: null });
+  await boot();
 }
 
 async function login(password: string): Promise<void> {
@@ -120,6 +133,7 @@ async function neonSignOut(): Promise<void> {
 // The local wipe shared by logout and a server-side "not authenticated": every registered wipe
 // (alias list, in-memory CryptoKey, IndexedDB cache) runs; one failing callback cannot block the others.
 function wipeLocal(): void {
+  selectAccount(null);
   for (const cb of [...logoutCallbacks]) {
     try {
       cb();
@@ -187,6 +201,11 @@ function onLogout(cb: () => void): () => void {
 
 function onApiError(e: ApiError): void {
   switch (e.detail) {
+    case 'account_not_found':
+      selectAccount(null);
+      for (const cb of [...switchCallbacks]) cb();
+      void restart();
+      break;
     case 'not_authenticated':
       ++gen; // in-flight boot/markReady results belong to the dead session
       wipeLocal(); // same wipe as logout, minus the logout request (the server already forgot us)
@@ -248,6 +267,11 @@ async function markReady(): Promise<void> {
   });
 }
 
+/** Runs when the current account turns out to be gone. */
+function onAccountGone(cb: () => void): void {
+  switchCallbacks.add(cb);
+}
+
 export const sessionStore = {
   subscribe: store.subscribe,
   boot,
@@ -257,6 +281,8 @@ export const sessionStore = {
   deleteAccount,
   dropCacheKey,
   onLogout,
+  onAccountGone,
+  restart,
   onApiError,
   markReady,
   recheck

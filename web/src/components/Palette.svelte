@@ -4,6 +4,8 @@
   import { get } from 'svelte/store';
   import { ApiError, api } from '../lib/api';
   import { aliasStore } from '../lib/aliases';
+  import { accounts, canLeaveAccount, loadAccounts, switchAccount } from '../lib/accounts';
+  import { selectAccount, selectedAccount } from '../lib/selected';
   import { copyText } from '../lib/clipboard';
   import { describeError } from '../lib/errors';
   import { KEYMAP, cap, handleKey, isAltLetter, isMac, type KeyCtx, type KeyId } from '../lib/keys';
@@ -17,6 +19,7 @@
   import type { Alias } from '../lib/types';
   import { LIST_PADDING, ROW_HEIGHT, firstVisibleRow, pageSize, scrollToShow, windowFor } from '../lib/virtual';
   import AccountDialog from './AccountDialog.svelte';
+  import AccountsDialog from './AccountsDialog.svelte';
   import ActionsMenu, { type MenuAction } from './ActionsMenu.svelte';
   import OfflineBanner from './OfflineBanner.svelte';
   import AliasRow from './AliasRow.svelte';
@@ -51,6 +54,11 @@
   let viewH = $state(0);
   let dialog = $state<Dialog | null>(null);
   let reconnectOpen = $state(false);
+  // The palette remounts on every switch, so reading the id once is enough.
+  const accountId = selectedAccount();
+  // Default names ("Account 2") would all share a letter, so they show their number.
+  const initial = (n: string): string => /^Account (\d+)$/.exec(n)?.[1] ?? Array.from(n)[0]?.toUpperCase() ?? '';
+  const currentName = $derived($accounts.find((a) => a.id === accountId)?.name ?? null);
 
   let rootEl: HTMLElement | undefined = $state();
   let searchEl: HTMLInputElement | undefined = $state();
@@ -565,9 +573,25 @@
 
   async function disconnect(): Promise<void> {
     await api.disconnect();
-    await aliasStore.clear();
     closeDialog();
+    if ($accounts.length > 1) {
+      await aliasStore.drop();
+      await switchAccount(null);
+      return;
+    }
+    await aliasStore.clear();
+    selectAccount(null);
     await sessionStore.boot();
+  }
+
+  function addAccount(): void {
+    if (canLeaveAccount()) dialog = { kind: 'addAccount' };
+    else closeDialog();
+  }
+  function pickAccount(id: number): void {
+    if (bulkBusy || !canLeaveAccount()) return;
+    closeDialog();
+    void switchAccount(id);
   }
 
   async function refresh(): Promise<void> {
@@ -634,6 +658,8 @@
       { id: 'import', label: 'Import labels and notes from CSV', aliases: ['Upload', 'Load', 'Restore', 'Labels', 'Notes'] },
       { id: 'help', label: 'Keyboard shortcuts', keys: keysFor('help'), aliases: ['Shortcuts', 'Hotkeys', 'Keys', 'Keybindings', 'Cheatsheet', 'Guide'] },
       ...($sessionStore.mode === 'multi' ? [{ id: 'account', label: 'Account', aliases: ['Profile', 'Password', 'Email', 'Settings'] }] : []),
+      { id: 'accounts', label: 'Switch account', aliases: ['Apple accounts', 'Profile', 'iCloud', 'Change account', 'Rename account'] },
+      { id: 'add-account', label: 'Add Apple account', aliases: ['Connect', 'Another iCloud', 'New account'] },
       { id: 'disconnect', label: 'Disconnect Apple account', danger: true, aliases: ['Unlink', 'Apple ID', 'iCloud', 'Remove Apple'] },
       { id: 'logout', label: 'Log out', aliases: ['Sign out', 'Logout', 'Signout', 'Exit', 'Leave', 'Quit'] }
     ];
@@ -704,6 +730,11 @@
       case 'import':
         if (reconnecting) return openReconnect();
         return pickImport();
+      case 'accounts':
+        dialog = { kind: 'accounts' };
+        return;
+      case 'add-account':
+        return addAccount();
       case 'disconnect':
         dialog = { kind: 'disconnect' };
         return;
@@ -815,6 +846,7 @@
   };
 
   onMount(() => {
+    void loadAccounts();
     if (!touch) searchEl?.focus({ preventScroll: true });
     measure();
     window.addEventListener('resize', measure);
@@ -1003,6 +1035,11 @@
         <span class="chip">Offline copy</span>
       {/if}
     </div>
+    {#if currentName !== null}
+      <button type="button" class="ghost account-chip" aria-label="Apple account: {currentName}. Switch account" onclick={() => (dialog = { kind: 'accounts' })}>
+        <span class="avatar" aria-hidden="true">{initial(currentName)}</span><span class="account-name">{currentName}</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="primary new"
@@ -1213,7 +1250,13 @@
   </footer>
 </section>
 
-{#if dialog?.kind === 'new'}
+{#if dialog?.kind === 'accounts'}
+  <AccountsDialog onClose={closeDialog} onSwitch={pickAccount} onAdd={addAccount} />
+{:else if dialog?.kind === 'addAccount'}
+  <Modal label="Add Apple account" onClose={closeDialog} size="md">
+    <ConnectApple add onAdded={closeDialog} />
+  </Modal>
+{:else if dialog?.kind === 'new'}
   <NewAlias onClose={closeDialog} onCreated={(a, copied) => void onCreated(a, copied)} onReconnect={openReconnect} />
 {:else if dialog?.kind === 'edit'}
   <EditDialog alias={dialog.alias} onClose={closeDialog} onReconnect={openReconnect} />
@@ -1277,7 +1320,7 @@
 {:else if dialog?.kind === 'disconnect'}
   <ConfirmDialog
     title="Disconnect Apple account?"
-    text="AliasFox forgets your Apple session and this browser's saved copy of your aliases. Your addresses keep working."
+    text="AliasFox forgets your Apple session and this browser's saved copy of your aliases, and revokes the API keys made for this account. Your addresses keep working."
     confirmLabel="Disconnect"
     busyLabel="Disconnecting…"
     danger
@@ -1298,6 +1341,38 @@
 {/if}
 
 <style>
+  .account-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .top :global(button.new) {
+    white-space: nowrap;
+  }
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .account-name {
+    max-width: 10ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 599px) {
+    .account-name {
+      display: none;
+    }
+  }
   .palette {
     width: 100%;
     max-width: 76rem;

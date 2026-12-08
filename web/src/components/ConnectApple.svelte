@@ -2,10 +2,21 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { createCountdown } from '../lib/countdown';
+  import { accounts, loadAccounts, switchAccount } from '../lib/accounts';
+  import { selectAccount, selectedAccount } from '../lib/selected';
   import { sessionStore } from '../lib/session';
   import { toasts } from '../lib/toasts';
   import CodeInput from './CodeInput.svelte';
   import StepTransition from './StepTransition.svelte';
+
+  interface Props {
+    /** Adding another account from the app, as opposed to (re)connecting the current one. */
+    add?: boolean;
+    onAdded?: () => void;
+  }
+  let { add = false, onAdded }: Props = $props();
+  // With no account chosen this is a first connect: the server adds one either way.
+  const adding = (): boolean => add || selectedAccount() === null;
 
   type Scope = 'main' | 'cookie';
   type Problem = { scope: Scope; text: string } | null;
@@ -23,7 +34,9 @@
     resent: 'A new code is on its way.',
     resendLimit: 'Too many new codes for this sign-in. Go back and sign in again.',
     badCookie: "That cookie didn't work. Copy it again from your browser.",
-    tooLong: "That's too long to be a cookie header."
+    tooLong: "That's too long to be a cookie header.",
+    wrongAccount: 'That is a different Apple account. Sign in to the one you are reconnecting, or add it as a new account.',
+    tooMany: 'You already have the most accounts AliasFox allows. Disconnect one first.'
   };
 
   let step = $state<1 | 2 | 3>(1);
@@ -71,7 +84,9 @@
 
   const reason = $derived($sessionStore.state === 'reconnect' ? $sessionStore.reason : null);
   const banner = $derived(
-    reason === 'session_expired'
+    add
+      ? ''
+      : reason === 'session_expired'
       ? 'Your Apple session expired. Reconnect to continue.'
       : reason === 'session_unreadable'
         ? "AliasFox can't read the stored Apple session (the server key may have changed). Reconnect to continue."
@@ -90,6 +105,7 @@
   }
 
   onMount(() => {
+    if (!add) void loadAccounts(); // offers a way back to another account
     idInput?.focus();
   });
   onDestroy(() => {
@@ -140,6 +156,11 @@
       sessionStore.onApiError(e);
       return;
     }
+    if (d === 'wrong_apple_account' || d === 'too_many_accounts') {
+      say(scope, d === 'wrong_apple_account' ? MSG.wrongAccount : MSG.tooMany);
+      if (step === 3) code?.clear();
+      return;
+    }
     if (d === 'resend_limit') {
       resendDone = true;
       say('main', MSG.resendLimit);
@@ -182,9 +203,15 @@
     }
   }
 
-  async function succeed(scope: Scope): Promise<void> {
+  async function succeed(scope: Scope, id: number | undefined): Promise<void> {
     toasts.push({ kind: 'ok', text: 'Apple account connected' });
     try {
+      if (add) {
+        onAdded?.();
+        if (id !== undefined) await switchAccount(id);
+        return;
+      }
+      if (id !== undefined) selectAccount(id);
       await sessionStore.markReady();
     } catch (err) {
       if (alive) handle(err, scope);
@@ -205,15 +232,17 @@
     problem = null;
     done = null;
     let outcome: 'ok' | 'code' | 'failed' = 'failed';
+    let connected: number | undefined;
     let failure: unknown;
     try {
       const body = { apple_id: appleId, password, ...(china ? { china: true } : {}) };
-      const res = await api.connectLogin(body);
+      const res = await api.connectLogin(body, adding());
       if (res.status === 'needs_2fa') {
         flowId = res.flow_id;
         outcome = 'code';
       } else {
         outcome = 'ok';
+        connected = res.account_id;
       }
     } catch (err) {
       failure = err;
@@ -222,7 +251,7 @@
       busy = false;
     }
     if (!alive) return;
-    if (outcome === 'ok') await succeed('main');
+    if (outcome === 'ok') await succeed('main', connected);
     else if (outcome === 'code') go(3);
     else handle(failure, 'main');
   }
@@ -233,9 +262,10 @@
     problem = null;
     done = null;
     let ok = false;
+    let connected: number | undefined;
     let failure: unknown;
     try {
-      await api.connectVerify({ flow_id: flowId, code: value });
+      connected = (await api.connectVerify({ flow_id: flowId, code: value }, adding()))?.account_id;
       ok = true;
     } catch (err) {
       failure = err;
@@ -243,7 +273,7 @@
       busy = false;
     }
     if (!alive) return;
-    if (ok) await succeed('main');
+    if (ok) await succeed('main', connected);
     else handle(failure, 'main');
   }
 
@@ -276,9 +306,10 @@
     problem = null;
     done = null;
     let ok = false;
+    let connected: number | undefined;
     let failure: unknown;
     try {
-      await api.connectCookie(cookie.trim());
+      connected = (await api.connectCookie(cookie.trim(), adding()))?.account_id;
       ok = true;
     } catch (err) {
       failure = err;
@@ -287,7 +318,7 @@
       busy = false;
     }
     if (!alive) return;
-    if (ok) await succeed('cookie');
+    if (ok) await succeed('cookie', connected);
     else handle(failure, 'cookie');
   }
 
@@ -438,7 +469,12 @@
     </div>
   {/if}
 
-  <button type="button" class="quiet" onclick={() => void sessionStore.logout()}>Log out</button>
+  {#if !add}
+    {#each $accounts.filter((a) => a.id !== selectedAccount()) as a (a.id)}
+      <button type="button" class="quiet" onclick={() => void switchAccount(a.id)}>Switch to {a.name}</button>
+    {/each}
+    <button type="button" class="quiet" onclick={() => void sessionStore.logout()}>Log out</button>
+  {/if}
 </section>
 
 <style>

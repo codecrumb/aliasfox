@@ -13,6 +13,7 @@ export interface Alias {
 }
 
 export interface ApiKey {
+  account_id?: number;
   id: number;
   name: string;
   preset: string | null;
@@ -31,6 +32,7 @@ export interface SessionInfo {
 }
 
 export interface StatusInfo {
+  account_id?: number;
   connected: boolean;
   mode: string;
   auth_enabled: boolean;
@@ -39,6 +41,12 @@ export interface StatusInfo {
   hme_available?: boolean | null;
 }
 
-export type ConnectLoginResult = { status: 'ok' } | { status: 'needs_2fa'; flow_id: string };
+export type ConnectLoginResult = { status: 'ok'; account_id?: number } | { status: 'needs_2fa'; flow_id: string };
 
 export type SessionState = 'loading' | 'login' | 'connect' | 'ready' | 'reconnect' | 'error';
+
+export interface AppleAccount {
+  id: number;
+  name: string;
+  hme_available: boolean | null;
+}

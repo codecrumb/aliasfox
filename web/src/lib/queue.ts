@@ -14,6 +14,8 @@ export type QueuedOp =
   | { kind: 'patch'; id: string; from: Fields; to: Fields };
 
 let ops: QueuedOp[] = [];
+// Bumped by reset(), so a replay in progress stops instead of sending the rest.
+let epoch = 0;
 export const pending = writable(0);
 export const online = writable(typeof navigator === 'undefined' || navigator.onLine !== false);
 if (typeof window !== 'undefined') {
@@ -61,6 +63,7 @@ export function restore(saved: unknown): void {
 /** Forgets everything (logout); returns how many changes were dropped so the caller can say so. */
 export function reset(): number {
   const n = ops.length;
+  epoch++;
   ops = [];
   sync();
   return n;
@@ -92,7 +95,9 @@ export async function flush(server: Alias[]): Promise<FlushResult> {
   const notes: string[] = [];
   let applied = 0;
   let error: unknown = null;
+  const started = epoch;
   for (const op of ops.slice()) {
+    if (epoch !== started) break;
     const drop = (): void => {
       ops = ops.filter((o) => o !== op);
     };

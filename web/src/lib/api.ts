@@ -1,4 +1,5 @@
-import type { Alias, ApiKey, ConnectLoginResult, CreatedApiKey, SessionInfo, StatusInfo } from './types';
+import { selectedAccount } from './selected';
+import type { Alias, ApiKey, AppleAccount, ConnectLoginResult, CreatedApiKey, SessionInfo, StatusInfo } from './types';
 
 const TIMEOUT_MS = 45_000;
 // /api/config is fetched on every page load; single mode must not wait long for it.
@@ -67,8 +68,16 @@ function readJson(res: Response, signal: AbortSignal): Promise<unknown> {
   });
 }
 
-async function request<T>(method: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  timeoutMs = TIMEOUT_MS,
+  withAccount = true
+): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  const account = withAccount ? selectedAccount() : null;
+  if (account !== null) headers['X-AliasFox-Account'] = String(account);
   const init: RequestInit = { method, credentials: 'same-origin', headers };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -97,6 +106,8 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   }
 }
 
+type Connected = { status: 'ok'; account_id?: number };
+
 const seg = (id: string): string => encodeURIComponent(id);
 
 export const api = {
@@ -119,11 +130,15 @@ export const api = {
   remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/aliases/${seg(id)}`),
   forwardOptions: () => request<{ options: string[]; selected: string }>('GET', '/api/forward-to'),
   setForwardTo: (address: string) => request<{ ok: boolean }>('PUT', '/api/forward-to', { address }),
-  connectCookie: (cookie: string) => request<{ status: 'ok' }>('POST', '/api/connect/cookie', { cookie }),
-  connectLogin: (b: { apple_id: string; password: string; china?: boolean }) =>
-    request<ConnectLoginResult>('POST', '/api/connect/login', b),
-  connectVerify: (b: { flow_id: string; code: string }) =>
-    request<{ status: 'ok' }>('POST', '/api/connect/verify', b),
+  // `add` omits the account header: the server adds an account instead of reconnecting this one.
+  connectCookie: (cookie: string, add = false) =>
+    request<Connected>('POST', '/api/connect/cookie', { cookie }, TIMEOUT_MS, !add),
+  connectLogin: (b: { apple_id: string; password: string; china?: boolean }, add = false) =>
+    request<ConnectLoginResult>('POST', '/api/connect/login', b, TIMEOUT_MS, !add),
+  connectVerify: (b: { flow_id: string; code: string }, add = false) =>
+    request<Connected>('POST', '/api/connect/verify', b, TIMEOUT_MS, !add),
+  listAccounts: () => request<AppleAccount[]>('GET', '/api/accounts'),
+  renameAccount: (id: number, name: string) => request<{ ok: boolean }>('PATCH', `/api/accounts/${id}`, { name }),
   connectResend: (b: { flow_id: string }) => request<{ status: 'ok' }>('POST', '/api/connect/resend', b),
   disconnect: () => request<{ status: string }>('DELETE', '/api/connect'),
   listKeys: () => request<ApiKey[]>('GET', '/api/keys'),

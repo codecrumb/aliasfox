@@ -121,6 +121,17 @@ async function save<T = Alias>(key: CryptoKey, items: T[], record = RECORD): Pro
   }
 }
 
+// Account 1 keeps the original record names, so an existing offline copy carries over.
+const named = (record: string, account: number | null): string =>
+  account === null || account === 1 ? record : `${record}:${account}`;
+
+/** Forgets one disconnected account's records. */
+async function remove(account: number | null): Promise<void> {
+  cacheEpoch++; // a save already under way must not write the records back
+  await deleteRecord(named(RECORD, account));
+  await deleteRecord(named(QUEUE_RECORD, account));
+}
+
 async function clear(): Promise<void> {
   cacheEpoch++;
   const f = idb();
@@ -139,9 +150,12 @@ async function clear(): Promise<void> {
 }
 
 export const cache = {
-  load,
-  save,
+  load: <T = Alias>(key: CryptoKey, account: number | null = null) => load<T>(key, named(RECORD, account)),
+  save: <T = Alias>(key: CryptoKey, items: T[], account: number | null = null) =>
+    save<T>(key, items, named(RECORD, account)),
   clear,
-  loadQueue: <T>(key: CryptoKey) => load<T>(key, QUEUE_RECORD),
-  saveQueue: <T>(key: CryptoKey, ops: T[]) => save<T>(key, ops, QUEUE_RECORD)
+  remove,
+  loadQueue: <T>(key: CryptoKey, account: number | null = null) => load<T>(key, named(QUEUE_RECORD, account)),
+  saveQueue: <T>(key: CryptoKey, ops: T[], account: number | null = null) =>
+    save<T>(key, ops, named(QUEUE_RECORD, account))
 };

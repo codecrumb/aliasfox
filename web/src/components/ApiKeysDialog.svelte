@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { accounts } from '../lib/accounts';
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { copyText } from '../lib/clipboard';
@@ -77,7 +78,7 @@
     try {
       const k = await api.createKey(body);
       created = k;
-      keys = [...keys, (({ id, name: n, preset: p, scopes: sc, prefix, created_at, last_used_at, expires_at }) => ({ id, name: n, preset: p, scopes: sc, prefix, created_at, last_used_at, expires_at }))(k)];
+      keys = [...keys, (({ id, account_id, name: n, preset: p, scopes: sc, prefix, created_at, last_used_at, expires_at }) => ({ id, account_id, name: n, preset: p, scopes: sc, prefix, created_at, last_used_at, expires_at }))(k)];
       name = '';
       days = '';
     } catch (err) {
@@ -157,7 +158,7 @@
           <li>
             <div class="info">
               <strong>{k.name}</strong>
-              <span class="meta">{presetLabel(k.preset)} · <span class="mono">afk_{k.prefix}…</span></span>
+              <span class="meta">{#if $accounts.length > 1}{$accounts.find((a) => a.id === k.account_id)?.name ?? 'Removed account'} · {/if}{presetLabel(k.preset)} · <span class="mono">afk_{k.prefix}…</span></span>
               <span class="chips">{#each k.scopes as s (s)}<span class="chip">{s}</span>{/each}</span>
               <span class="meta">Created {when(k.created_at)} · Last used {when(k.last_used_at)}{expiry(k.expires_at)}</span>
             </div>

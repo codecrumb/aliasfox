@@ -359,7 +359,7 @@ def test_full_user_journey(client, apple):
     assert client.get("/api/aliases").json() == {"detail": "not_connected"}
 
     r = client.post("/api/connect/cookie", json={"cookie": COOKIE})
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "account_id": 1}
     assert client.get("/api/status").json()["connected"] is True
 
     # list: exact key set, mapped values

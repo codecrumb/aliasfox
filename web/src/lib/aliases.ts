@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import { ApiError, api } from './api';
 import { cache } from './cache';
 import { importCacheKey } from './crypto';
+import { selectedAccount } from './selected';
 import { sessionStore } from './session';
 import { buildIndex, type Index } from './search';
 import * as queue from './queue';
@@ -37,6 +38,8 @@ const store = writable<AliasState>(initialState());
 
 // The decrypted-capable key lives only here (non-extractable CryptoKey), never in a store.
 let cryptoKey: CryptoKey | null = null;
+// The account whose records the list and queue belong to; fixed from init until detach/clear.
+let account: number | null = null;
 // Bumped by clear(); an async step from an older generation drops its result.
 let gen = 0;
 // Bumped by every local list mutation; lets a fetch response detect that it is stale.
@@ -114,7 +117,7 @@ function fail(e: unknown, load = false): void {
 async function persist(g: number): Promise<void> {
   const key = cryptoKey;
   if (key === null || g !== gen) return;
-  await cache.save(key, listNow()); // cache.save itself aborts if clear() ran meanwhile
+  await cache.save(key, listNow(), account); // cache.save itself aborts if clear() ran meanwhile
 }
 
 function validList(v: unknown): v is Alias[] {
@@ -176,7 +179,7 @@ function reportFlush(out: queue.FlushResult): void {
 async function persistQueue(g: number): Promise<void> {
   const key = cryptoKey;
   if (key === null || g !== gen) return;
-  await cache.saveQueue(key, queue.snapshot());
+  await cache.saveQueue(key, queue.snapshot(), account);
 }
 
 // A single queued re-fetch after pending mutations settle. refresh=true bypasses the server's
@@ -214,6 +217,7 @@ async function fetchAndApply(g: number, refresh: boolean): Promise<void> {
 }
 
 async function runInit(g: number): Promise<void> {
+  account = selectedAccount();
   const hadList = listNow().length > 0;
   patchState({ loading: !hadList, error: null, loadError: null });
   const ck = get(sessionStore).cacheKey;
@@ -233,9 +237,9 @@ async function runInit(g: number): Promise<void> {
   }
   if (cryptoKey !== null) {
     const seq = mutSeq;
-    const cached = await cache.load(cryptoKey);
+    const cached = await cache.load(cryptoKey, account);
     if (g !== gen) return;
-    if (queue.size() === 0) queue.restore(await cache.loadQueue(cryptoKey));
+    if (queue.size() === 0) queue.restore(await cache.loadQueue(cryptoKey, account));
     if (g !== gen) return;
     if (cached !== null && seq === mutSeq && listNow().length === 0) {
       setList(cached, { fromCache: true, loading: false });
@@ -455,10 +459,11 @@ async function setForwardTo(address: string): Promise<void> {
   if (g === gen) await refresh();
 }
 
-async function clear(): Promise<void> {
+// Drops everything held in memory for the current account; returns how many queued changes went.
+function reset(): number {
   gen++;
   mutSeq++;
-  cryptoKey = null;
+  account = null;
   initPromise = null;
   refreshPromise = null;
   reserves.clear();
@@ -468,7 +473,29 @@ async function clear(): Promise<void> {
   pendingMutations = 0;
   wakeIdle();
   store.set(initialState());
-  const dropped = queue.reset();
+  return queue.reset();
+}
+
+/** Leaving this account (switching): offline records and the cache key stay. */
+function detach(): void {
+  reset();
+}
+
+/** A change is in flight or waiting to sync. */
+function busy(): boolean {
+  return pendingMutations > 0 || reserves.size > 0 || queue.size() > 0;
+}
+
+/** The account was disconnected: forget it, on screen and on disk. */
+async function drop(): Promise<void> {
+  const gone = account ?? selectedAccount();
+  reset();
+  await cache.remove(gone);
+}
+
+async function clear(): Promise<void> {
+  cryptoKey = null;
+  const dropped = reset();
   if (dropped > 0) {
     toasts.push({ kind: 'error', text: `${dropped} offline ${dropped === 1 ? 'change was' : 'changes were'} not synced and discarded.` });
   }
@@ -486,10 +513,14 @@ export const aliasStore = {
   setActive,
   remove,
   setForwardTo,
+  detach,
+  busy,
+  drop,
   clear
 };
 
 // Registered once per module instance; the unsubscribe is intentionally dropped.
+sessionStore.onAccountGone?.(() => aliasStore.detach()); // optional: test doubles may omit it
 sessionStore.onLogout(() => {
   void aliasStore.clear();
 });

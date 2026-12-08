@@ -257,6 +257,7 @@ def test_status_route(svc):
         "hme_available": True,
         "mode": "single",
         "auth_enabled": False,
+        "account_id": 1,
     }
     svc.connected = False
     assert c.get("/api/status").json()["connected"] is False

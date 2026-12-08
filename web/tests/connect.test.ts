@@ -18,6 +18,8 @@ vi.mock('../src/lib/session', async () => {
   return {
     __store: store,
     sessionStore: {
+      onLogout: vi.fn(),
+      onAccountGone: vi.fn(),
       subscribe: store.subscribe,
       logout: vi.fn(async () => {}),
       markReady: vi.fn(async () => {}),
@@ -98,10 +100,10 @@ describe('ConnectApple steps', () => {
     expect(hidden.value).toBe('me@icloud.com');
     expect(pwField()).toHaveFocus();
     await submitPassword();
-    expect(login).toHaveBeenCalledExactlyOnceWith({ apple_id: 'me@icloud.com', password: 'hunter2' });
+    expect(login).toHaveBeenCalledExactlyOnceWith({ apple_id: 'me@icloud.com', password: 'hunter2' }, true);
     await screen.findByRole('group', { name: 'Verification code' });
     await typeCode('123456');
-    await waitFor(() => expect(verify).toHaveBeenCalledExactlyOnceWith({ flow_id: 'flow-1', code: '123456' }));
+    await waitFor(() => expect(verify).toHaveBeenCalledExactlyOnceWith({ flow_id: 'flow-1', code: '123456' }, true));
   });
 
   it('Enter on empty Apple ID does not advance', async () => {
@@ -141,7 +143,7 @@ describe('ConnectApple steps', () => {
     await toPassword();
     await fireEvent.click(screen.getByLabelText('My Apple ID is for mainland China'));
     await submitPassword();
-    expect(login).toHaveBeenCalledWith({ apple_id: 'me@icloud.com', password: 'hunter2', china: true });
+    expect(login).toHaveBeenCalledWith({ apple_id: 'me@icloud.com', password: 'hunter2', china: true }, true);
   });
 
   it('test_password_cleared_from_state_after_submit', async () => {
@@ -403,7 +405,7 @@ describe('cookie panel', () => {
     await fireEvent.input(ta, { target: { value: ' a=b; c=d ' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Connect with cookie' }));
     await waitFor(() => expect(sess.markReady).toHaveBeenCalledTimes(1));
-    expect(cookieApi).toHaveBeenCalledExactlyOnceWith('a=b; c=d');
+    expect(cookieApi).toHaveBeenCalledExactlyOnceWith('a=b; c=d', true);
     expect(toasts.push).toHaveBeenCalledWith({ kind: 'ok', text: 'Apple account connected' });
     expect(ta.value).toBe('');
   });

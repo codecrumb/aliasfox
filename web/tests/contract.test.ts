@@ -94,6 +94,8 @@ const SAMPLES: Record<string, unknown[]> = {
   connectVerify: [{ flow_id: 'f', code: '123456' }],
   connectResend: [{ flow_id: 'f' }],
   disconnect: [],
+  listAccounts: [],
+  renameAccount: ['ID', 'n'],
   listKeys: [],
   createKey: [{ name: 'k', preset: 'bitwarden', expires_days: 30 }],
   revokeKey: ['ID'],

@@ -297,11 +297,13 @@ def build_router(
             connected = await service.is_connected(who)
             body["connected"] = connected
             if connected:
+                body["account_id"] = who.account_id
                 try:
                     body["hme_available"] = await service.availability(who)
                 except NotConnected:
                     body["hme_available"] = None
         except SessionUnreadable:
+            body["account_id"] = who.account_id
             body["reason"] = "session_unreadable"
         return body
 

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { accounts, loadAccounts } from '../lib/accounts';
+  import { selectedAccount } from '../lib/selected';
   import { api } from '../lib/api';
   import { describeError } from '../lib/errors';
   import type { GrantRequest } from '../lib/oauth';
@@ -25,7 +27,10 @@
   let busy = $state(false);
   let error = $state('');
 
+  const target = $derived($accounts.length > 1 ? ($accounts.find((a) => a.id === selectedAccount())?.name ?? null) : null);
+
   onMount(() => {
+    void loadAccounts();
     api.oauthClient(request.clientId, request.redirectUri).then(
       (c) => (client = c),
       (e: unknown) => (loadError = describeError(e, "This app's request isn't valid, so nothing was shared."))
@@ -74,6 +79,7 @@
     <h2 class="dialog-title" id="{uid}-title">{client.name} wants to connect to your AliasFox</h2>
     <div class="dialog-form">
       <p class="dialog-text">After you decide, it will send you back to <strong class="mono">{client.redirect_host}</strong>.</p>
+      {#if target}<p class="dialog-text">It will use your Apple account <strong>{target}</strong> only.</p>{/if}
       <fieldset>
         <legend>Access</legend>
         {#each PRESETS as p (p.id)}

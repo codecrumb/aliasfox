@@ -111,6 +111,7 @@ export function installDemo(): void {
       selected = address;
       return ok();
     },
+    listAccounts: async () => [],
     logout: async () => leave(),
     disconnect: async () => leave(),
     deleteAccount: async () => leave()

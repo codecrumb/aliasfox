@@ -137,6 +137,14 @@ excerpt). A truncated cookie shows an ellipsis (`…`) in values, or is missing 
 `X-APPLE-WEBAUTH-*` / `X-APPLE-DS-WEB-SESSION-TOKEN` cookie; AliasFox rejects both with a
 "truncated or corrupted" error. Cookie-Editor JSON and `curl -H 'Cookie: ...'` lines are accepted too.
 
+### Several Apple accounts
+
+One AliasFox user can connect up to 5 Apple accounts. Use the chip at the top right, or "Switch account" and
+"Add Apple account" in the command panel. One account is shown at a time. Each API key (and OAuth grant) is tied
+to the account that was selected when it was made, and disconnecting an account revokes its keys. Browser requests
+name the account in the `X-AliasFox-Account` header. Upgrading runs database migration `0004`; back up first,
+because downgrading keeps only each user's first account.
+
 ## API notes
 
 - A 401 is overloaded. Clients must branch on `detail`: `not_authenticated` (no or revoked AliasFox

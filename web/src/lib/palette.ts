@@ -18,6 +18,8 @@ export type Dialog =
   | { kind: 'forward'; current: string }
   | { kind: 'disconnect' }
   | { kind: 'account' }
+  | { kind: 'accounts' }
+  | { kind: 'addAccount' }
   | { kind: 'logout' }
   | { kind: 'copy'; text: string };
 

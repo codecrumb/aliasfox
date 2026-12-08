@@ -47,8 +47,10 @@ raise the limits. Deleting the AliasFox account removes every Apple account and 
 - The selected id is kept in `localStorage` and sent on every request.
 - Offline records are per account: account 1 keeps `aliases` and `queue`; others use `aliases:<id>` and
   `queue:<id>`. A queued change is only ever replayed against its own account.
-- Switching drops the in-memory list, spare address, selection and queue, then loads the other account.
-  Persisted queues stay on disk. Logout still wipes everything.
+- Switching drops the in-memory list, spare address and selection, then loads the other account. It is refused
+  while a change is in flight or waiting to sync, so a bulk action or offline queue can never carry over, and
+  logout can never silently drop another account's unsynced changes. Logout still wipes everything.
+- `GET /api/status` returns `account_id`, so the client knows which account it is on before reading its cache.
 - Chip at the top right (name of the current account), "Switch account" and "Add account" in the command
   panel. The chip is shown even with one account, so "Add account" can be found.
 - The user types the name; default "Account N". The Apple ID email is not stored.
