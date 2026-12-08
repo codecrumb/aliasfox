@@ -139,8 +139,8 @@ excerpt). A truncated cookie shows an ellipsis (`…`) in values, or is missing 
 
 ### Several Apple accounts
 
-One AliasFox user can connect up to 5 Apple accounts. Use the chip at the top right, or "Switch account" and
-"Add Apple account" in the command panel. One account is shown at a time. Each API key (and OAuth grant) is tied
+One AliasFox user can connect up to 5 Apple accounts. Add one with "Add Apple account" in the command panel; once
+there are two, switch with the chip at the top right or "Switch account". One account is shown at a time. Each API key (and OAuth grant) is tied
 to the account that was selected when it was made, and disconnecting an account revokes its keys. Browser requests
 name the account in the `X-AliasFox-Account` header. Upgrading runs database migration `0004`; back up first,
 because downgrading keeps only each user's first account.

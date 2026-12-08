@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { MAX_ACCOUNTS, accounts, renameAccount } from '../lib/accounts';
   import { describeError } from '../lib/errors';
   import { selectedAccount } from '../lib/selected';
@@ -18,6 +19,15 @@
   let busy = $state(false);
   let error = $state('');
 
+  let pencil: HTMLButtonElement | undefined = $state();
+
+  // The form's buttons disappear with it; without this, focus falls out of the dialog and Esc dies.
+  async function closeRename(): Promise<void> {
+    renaming = false;
+    await tick();
+    pencil?.focus();
+  }
+
   async function save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (busy || current === null || name.trim() === '') return;
@@ -25,7 +35,7 @@
     error = '';
     try {
       await renameAccount(current, name.trim());
-      renaming = false;
+      await closeRename();
     } catch (err) {
       error = describeError(err, "Couldn't rename. Try again.");
     }
@@ -42,6 +52,11 @@
           <span class="name">{a.name}</span>
           {#if a.id === current}<span class="muted">Current</span>{/if}
         </button>
+        {#if a.id === current}
+          <button bind:this={pencil} type="button" class="ghost rename" aria-label="Rename {a.name}" title="Rename" aria-expanded={renaming} onclick={() => (renaming = !renaming)}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M11 2.5l2.5 2.5L6 12.5l-3.2.7.7-3.2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" fill="none" /></svg>
+          </button>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -51,14 +66,13 @@
       <input id="{uid}-name" bind:value={name} maxlength="40" autocomplete="off" />
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
       <div class="dialog-actions">
-        <button type="button" class="ghost" onclick={() => (renaming = false)}>Cancel</button>
+        <button type="button" class="ghost" onclick={() => void closeRename()}>Cancel</button>
         <button type="submit" class="primary" disabled={busy || name.trim() === ''}>Save name</button>
       </div>
     </form>
   {:else}
     <div class="dialog-actions">
-      <button type="button" class="ghost" onclick={() => (renaming = true)}>Rename current</button>
-      <button type="button" class="primary" disabled={$accounts.length >= MAX_ACCOUNTS} onclick={onAdd}>Add account</button>
+      <button type="button" class="primary add" disabled={$accounts.length >= MAX_ACCOUNTS} onclick={onAdd}>Add account</button>
     </div>
   {/if}
 </Modal>
@@ -71,8 +85,24 @@
     display: grid;
     gap: var(--space-2);
   }
-  .account {
+  li {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .rename {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .add {
     width: 100%;
+  }
+  .account {
+    flex: 1;
+    min-width: 0;
     display: flex;
     justify-content: space-between;
     gap: var(--space-3);

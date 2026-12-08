@@ -52,7 +52,8 @@ raise the limits. Deleting the AliasFox account removes every Apple account and 
   logout can never silently drop another account's unsynced changes. Logout still wipes everything.
 - `GET /api/status` returns `account_id`, so the client knows which account it is on before reading its cache.
 - Chip at the top right (name of the current account), "Switch account" and "Add account" in the command
-  panel. The chip is shown even with one account, so "Add account" can be found.
+  panel. With one account the chip and "Switch account" are hidden; "Add Apple account" stays in the command
+  panel (owner, 2026-12-08).
 - The user types the name; default "Account N". The Apple ID email is not stored.
 
 ## 7. Testing
