@@ -51,6 +51,8 @@ export interface NeonAuthClient {
   getToken(): Promise<string>;
   verifyEmailCode(email: string, code: string): Promise<void>;
   sendVerificationCode(email: string): Promise<void>;
+  /** Ends every Neon Auth session of the signed-in user, on all devices. */
+  revokeSessions(): Promise<void>;
   signOut(): Promise<void>;
   /** Best effort: never rejects; 'pending' when Neon did not confirm the deletion. */
   deleteNeonUser(): Promise<NeonDeleteResult>;
@@ -168,6 +170,9 @@ export function createNeonAuth(
     },
     async signOut() {
       await call('POST', '/sign-out', {});
+    },
+    async revokeSessions() {
+      await call('POST', '/revoke-sessions', {});
     },
     async deleteNeonUser() {
       try {

@@ -113,6 +113,7 @@ export function installDemo(): void {
     },
     listAccounts: async () => [],
     logout: async () => leave(),
+    logoutAll: async () => leave(),
     disconnect: async () => leave(),
     deleteAccount: async () => leave()
   };

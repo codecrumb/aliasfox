@@ -496,15 +496,21 @@ def test_limiter_key_maps_ipv4_mapped_ipv6_to_ipv4():
 # --- A4: revocable sessions (session epoch) ---------------------------------------
 
 
+def payload(c) -> dict:
+    data = serializer().loads(c.cookies["aliasfox_session"])
+    assert data.pop("n")  # random per sign-in
+    return data
+
+
 def test_cookie_payload_carries_epoch(pw_hash):
     app = build(pw_hash)
     c = client(app)
     login(c)
-    assert serializer().loads(c.cookies["aliasfox_session"]) == {"u": 1, "e": 0}
+    assert payload(c) == {"u": 1, "e": 0}
     app.state.epochs.bump(1)
     c2 = client(app)
     login(c2)
-    assert serializer().loads(c2.cookies["aliasfox_session"]) == {"u": 1, "e": 1}
+    assert payload(c2) == {"u": 1, "e": 1}
 
 
 def test_replayed_cookie_after_logout_is_401(pw_hash):
@@ -518,13 +524,13 @@ def test_replayed_cookie_after_logout_is_401(pw_hash):
     assert replay.get("/api/protected").status_code == 401
 
 
-def test_logout_revokes_every_outstanding_cookie(pw_hash):
+def test_logout_all_revokes_every_outstanding_cookie(pw_hash):
     app = build(pw_hash)
     laptop, phone = client(app), client(app)
     login(laptop)
     login(phone)
     assert phone.get("/api/protected").status_code == 200
-    laptop.post("/api/auth/logout")
+    laptop.post("/api/auth/logout-all")
     assert phone.get("/api/protected").status_code == 401
     # a fresh login works again and carries the new epoch
     assert login(laptop).status_code == 200
@@ -666,7 +672,7 @@ def test_current_user_returns_cookie_user_id(pw_hash):
     c = client(app)
     c.cookies.set("aliasfox_session", serializer().dumps({"u": 7, "e": 1}))
     assert c.get("/api/protected").json() == {"uid": 7}
-    assert c.post("/api/auth/logout").status_code == 200
+    assert c.post("/api/auth/logout-all").status_code == 200
     assert app.state.epochs.get(7) == 2
     assert app.state.epochs.get(1) == 0  # only the cookie's user is bumped
 
@@ -687,7 +693,7 @@ def test_issue_cookie_is_shared_by_login(pw_hash):
     assert callable(auth.issue_cookie)
     c = client(build(pw_hash))
     login(c)
-    assert serializer().loads(c.cookies["aliasfox_session"]) == {"u": 1, "e": 0}
+    assert payload(c) == {"u": 1, "e": 0}
 
 
 def test_password_login_false_omits_login_route(pw_hash):

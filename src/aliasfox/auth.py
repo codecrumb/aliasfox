@@ -1,5 +1,8 @@
+import hashlib
 import ipaddress
+import secrets
 import threading
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -67,6 +70,13 @@ class MemoryEpochs:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._epochs = {USER_ID: 0}
+        self._revoked: set[str] = set()
+
+    def revoke_session(self, user_id: int, session_id: str, expires_at: datetime) -> None:
+        self._revoked.add(session_id)
+
+    def is_revoked(self, session_id: str) -> bool:
+        return session_id in self._revoked
 
     def get(self, user_id: int) -> int | None:
         return self._epochs.get(user_id)
@@ -82,15 +92,16 @@ def _plain_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _validated_epoch(request: Request, settings: Settings) -> tuple[int, int] | None:
-    """(user_id, epoch) from the cookie, if it is signed, unexpired, names an
-    existing user and carries that user's current epoch. This is the ONLY
+def _validated_session(request: Request, settings: Settings) -> tuple[int, int, str, datetime] | None:
+    """(user_id, epoch, session id, expiry) from the cookie, if it is signed,
+    unexpired, names an existing user, carries that user's current epoch and was
+    not logged out. This is the ONLY
     source of the authenticated user id."""
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         return None
     try:
-        data = _serializer(settings).loads(token, max_age=COOKIE_MAX_AGE)
+        data, issued = _serializer(settings).loads(token, max_age=COOKIE_MAX_AGE, return_timestamp=True)
     except BadSignature:  # includes SignatureExpired
         return None
     if not isinstance(data, dict):
@@ -103,13 +114,20 @@ def _validated_epoch(request: Request, settings: Settings) -> tuple[int, int] | 
     current = request.app.state.epochs.get(user_id)
     if current is None or epoch != current:
         return None
-    return user_id, epoch
+    # Built from the signed contents, not the cookie text, so re-encoding a
+    # cookie cannot give it a new id. Cookies from before "n" existed work too.
+    session_id = hashlib.sha256(
+        f"{user_id}:{epoch}:{data.get('n', '')}:{int(issued.timestamp())}".encode()
+    ).hexdigest()
+    if request.app.state.epochs.is_revoked(session_id):
+        return None
+    return user_id, epoch, session_id, issued + timedelta(seconds=COOKIE_MAX_AGE)
 
 
 def has_valid_session(request: Request) -> bool:
     """True when the request carries a session cookie that would authenticate
     an API call right now (signed, unexpired, current epoch)."""
-    return _validated_epoch(request, request.app.state.settings) is not None
+    return _validated_session(request, request.app.state.settings) is not None
 
 
 def _serializer(settings: Settings) -> URLSafeTimedSerializer:
@@ -145,7 +163,7 @@ def issue_cookie(
     """Set the signed session cookie for `user_id` at `epoch`."""
     response.set_cookie(
         COOKIE_NAME,
-        _serializer(settings).dumps({"u": user_id, "e": epoch}),
+        _serializer(settings).dumps({"u": user_id, "e": epoch, "n": secrets.token_urlsafe(12)}),
         max_age=COOKIE_MAX_AGE,
         httponly=True,
         samesite="strict",
@@ -167,9 +185,9 @@ def current_user(request: Request) -> int:
     if not settings.auth_required:
         request.state.session_epoch = 0  # no sessions: constant by construction
         return USER_ID
-    validated = _validated_epoch(request, settings)
+    validated = _validated_session(request, settings)
     if validated is not None:
-        user_id, request.state.session_epoch = validated
+        user_id, request.state.session_epoch = validated[:2]
         return user_id
     raise HTTPException(status_code=401, detail="not_authenticated")
 
@@ -245,17 +263,24 @@ def install_auth(
     if password_login:
         app.post("/api/auth/login")(login)
 
-    @app.post("/api/auth/logout")
-    async def logout(request: Request, response: Response):
-        # "Logout = log out everywhere": bumping the epoch invalidates every
-        # outstanding cookie of THAT user. Only a valid cookie may bump it, and
-        # only for the user it names, so nobody can log anyone else out.
-        validated = await run_in_threadpool(_validated_epoch, request, settings)
+    async def end_session(request: Request, response: Response, *, everywhere: bool) -> dict:
+        # Only a valid cookie may revoke anything, and only for the user it
+        # names, so nobody can log anyone else out.
+        validated = await run_in_threadpool(_validated_session, request, settings)
         if validated is not None:
-            await run_in_threadpool(request.app.state.epochs.bump, validated[0])
+            user_id, _, session_id, expires_at = validated
+            if everywhere:  # bumping the epoch invalidates every cookie of THAT user
+                await run_in_threadpool(request.app.state.epochs.bump, user_id)
+            else:
+                await run_in_threadpool(
+                    request.app.state.epochs.revoke_session, user_id, session_id, expires_at
+                )
             service = getattr(request.app.state, "alias_service", None)
             if service is not None:
-                await service.forget(validated[0])  # the privacy policy promises this
+                await service.forget(user_id)  # the privacy policy promises this
+        elif everywhere and settings.auth_required:
+            # Never claim other devices were logged out when nothing was done.
+            raise HTTPException(status_code=401, detail="not_authenticated")
         response.delete_cookie(
             COOKIE_NAME,
             httponly=True,
@@ -264,3 +289,11 @@ def install_auth(
             path="/",
         )
         return {"ok": True}
+
+    @app.post("/api/auth/logout")
+    async def logout(request: Request, response: Response):
+        return await end_session(request, response, everywhere=False)
+
+    @app.post("/api/auth/logout-all")
+    async def logout_all(request: Request, response: Response):
+        return await end_session(request, response, everywhere=True)

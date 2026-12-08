@@ -137,9 +137,14 @@ excerpt). A truncated cookie shows an ellipsis (`…`) in values, or is missing 
 `X-APPLE-WEBAUTH-*` / `X-APPLE-DS-WEB-SESSION-TOKEN` cookie; AliasFox rejects both with a
 "truncated or corrupted" error. Cookie-Editor JSON and `curl -H 'Cookie: ...'` lines are accepted too.
 
+### Logging out
+
+"Log out" ends the session on this device only, including any copy of its cookie. "Log out of all devices" ends
+every session and, in multi-user mode, asks Neon Auth to end its sessions too. API keys are not affected.
+
 ### Several Apple accounts
 
-One AliasFox user can connect up to 5 Apple accounts. Add one with "Add Apple account" in the command panel; once
+One AliasFox user can connect up to 5 Apple accounts. Add one with "Add Apple account" in the command panel ("Apple accounts" there renames or disconnects); once
 there are two, switch with the chip at the top right or "Switch account". One account is shown at a time. Each API key (and OAuth grant) is tied
 to the account that was selected when it was made, and disconnecting an account revokes its keys. Browser requests
 name the account in the `X-AliasFox-Account` header. Upgrading runs database migration `0004`; back up first,

@@ -26,8 +26,7 @@ class User(Base):
     auth_subject: Mapped[str] = mapped_column(unique=True)
     wrapped_key: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    # Bumped on logout; signed into the session cookie so logout revokes every
-    # outstanding cookie ("log out everywhere").
+    # Signed into the session cookie; "log out of all devices" bumps it.
     session_epoch: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
@@ -58,6 +57,14 @@ class ApiKeyRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class RevokedSessionRow(Base):
+    __tablename__ = "revoked_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 def _normalise_url(url: str) -> str:

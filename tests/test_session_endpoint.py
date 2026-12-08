@@ -43,7 +43,7 @@ def test_session_returns_stable_key_per_epoch_and_changes_after_logout(tmp_path,
     c = authed(tmp_path, pw_hash)
     k1 = c.get("/api/session").json()["cache_key"]
     assert c.get("/api/session").json()["cache_key"] == k1
-    c.post("/api/auth/logout")
+    c.post("/api/auth/logout-all")
     assert c.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
     k2 = c.get("/api/session").json()["cache_key"]
     assert k2 != k1
@@ -104,6 +104,9 @@ def test_session_uses_epoch_validated_by_current_user(tmp_path, pw_hash):
         def get(self, user_id):
             self.calls += 1
             return 0 if self.calls == 1 else 99
+
+        def is_revoked(self, session_id):
+            return False
 
         def bump(self, user_id):  # pragma: no cover
             raise AssertionError

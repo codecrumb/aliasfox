@@ -113,6 +113,7 @@ const seg = (id: string): string => encodeURIComponent(id);
 export const api = {
   login: (password: string) => request<{ ok: boolean }>('POST', '/api/auth/login', { password }),
   logout: () => request<{ ok: boolean }>('POST', '/api/auth/logout'),
+  logoutAll: () => request<{ ok: boolean }>('POST', '/api/auth/logout-all'),
   config: () => request<unknown>('GET', '/api/config', undefined, CONFIG_TIMEOUT_MS),
   exchange: (token: string) => request<{ ok: boolean }>('POST', '/api/auth/exchange', { token }),
   deleteAccount: () => request<{ status: string }>('DELETE', '/api/account'),

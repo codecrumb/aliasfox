@@ -24,7 +24,6 @@ vi.mock('../src/lib/api', async (orig) => {
 import { aliasStore } from '../src/lib/aliases';
 import { sessionStore } from '../src/lib/session';
 import { api, ApiError } from '../src/lib/api';
-import { CONFIRM_GUARD_MS } from '../src/lib/keys';
 import AccountDialog from '../src/components/AccountDialog.svelte';
 import Palette from '../src/components/Palette.svelte';
 
@@ -32,7 +31,6 @@ const store = aliasStore as unknown as ReturnType<typeof createAliasStore>;
 const session = sessionStore as unknown as ReturnType<typeof createSessionStore> & {
   deleteAccount: ReturnType<typeof vi.fn>;
 };
-const pastGuard = () => new Promise((r) => setTimeout(r, CONFIRM_GUARD_MS + 20));
 
 beforeEach(() => {
   session.deleteAccount.mockReset().mockResolvedValue(undefined);
@@ -45,19 +43,19 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('AccountDialog', () => {
-  it('shows exactly "Disconnect Apple" and "Delete account"; disconnect hands over to the confirm', async () => {
-    const onDisconnect = vi.fn();
-    render(AccountDialog, { onClose: vi.fn(), onDisconnect });
-    const dlg = screen.getByRole('dialog', { name: 'Account' });
-    expect(within(dlg).getByRole('button', { name: 'Disconnect Apple' })).toBeInTheDocument();
+  it('shows exactly "Log out of all devices" and "Delete account"; the first hands over to the confirm', async () => {
+    const onLogoutAll = vi.fn();
+    render(AccountDialog, { onClose: vi.fn(), onLogoutAll });
+    const dlg = screen.getByRole('dialog', { name: 'AliasFox account' });
+    expect(within(dlg).queryByRole('button', { name: /Disconnect/ })).toBeNull();
     expect(within(dlg).getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
-    await fireEvent.click(within(dlg).getByRole('button', { name: 'Disconnect Apple' }));
-    expect(onDisconnect).toHaveBeenCalledTimes(1);
+    await fireEvent.click(within(dlg).getByRole('button', { name: 'Log out of all devices' }));
+    expect(onLogoutAll).toHaveBeenCalledTimes(1);
     expect(session.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('delete requires typing the word "delete"', async () => {
-    render(AccountDialog, { onClose: vi.fn(), onDisconnect: vi.fn() });
+    render(AccountDialog, { onClose: vi.fn(), onLogoutAll: vi.fn() });
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     const dlg = await screen.findByRole('dialog', { name: 'Delete your account?' });
     const word = within(dlg).getByLabelText('Type delete to confirm') as HTMLInputElement;
@@ -75,16 +73,16 @@ describe('AccountDialog', () => {
   });
 
   it('Cancel on the delete step goes back without deleting', async () => {
-    render(AccountDialog, { onClose: vi.fn(), onDisconnect: vi.fn() });
+    render(AccountDialog, { onClose: vi.fn(), onLogoutAll: vi.fn() });
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('dialog', { name: 'Account' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'AliasFox account' })).toBeInTheDocument();
     expect(session.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('a failed delete shows fixed text and keeps the dialog', async () => {
     session.deleteAccount.mockRejectedValue(new ApiError(500, 'internal_error', { serverMessage: 'SECRET' }));
-    render(AccountDialog, { onClose: vi.fn(), onDisconnect: vi.fn() });
+    render(AccountDialog, { onClose: vi.fn(), onLogoutAll: vi.fn() });
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     const word = (await screen.findByLabelText('Type delete to confirm')) as HTMLInputElement;
     await fireEvent.input(word, { target: { value: 'delete' } });
@@ -106,22 +104,18 @@ describe('Account in the palette (multi mode)', () => {
     return screen.getByRole('dialog', { name: 'Actions' });
   }
 
-  it('"Account" opens the dialog; "Disconnect Apple" uses the existing confirm and api.disconnect', async () => {
+  it('"AliasFox account" leads to a confirm before logging out everywhere', async () => {
     const menu = await openMenu();
-    await fireEvent.click(within(menu).getByRole('option', { name: /^Account/ }));
-    const dlg = await screen.findByRole('dialog', { name: 'Account' });
-    await fireEvent.click(within(dlg).getByRole('button', { name: 'Disconnect Apple' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Disconnect Apple account?' });
-    expect(api.disconnect).not.toHaveBeenCalled();
-    await pastGuard();
-    await fireEvent.click(within(confirm).getByRole('button', { name: 'Disconnect' }), { detail: 1 });
-    await waitFor(() => expect(api.disconnect).toHaveBeenCalledTimes(1));
+    await fireEvent.click(within(menu).getByRole('option', { name: /^AliasFox account/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'AliasFox account' });
+    await fireEvent.click(within(dlg).getByRole('button', { name: 'Log out of all devices' }));
+    expect(await screen.findByRole('dialog', { name: 'Log out of all devices?' })).toBeInTheDocument();
   });
 
   it('delete account from the palette calls the session store (which returns to signed-out)', async () => {
     const menu = await openMenu();
-    await fireEvent.click(within(menu).getByRole('option', { name: /^Account/ }));
-    const dlg = await screen.findByRole('dialog', { name: 'Account' });
+    await fireEvent.click(within(menu).getByRole('option', { name: /^AliasFox account/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'AliasFox account' });
     await fireEvent.click(within(dlg).getByRole('button', { name: 'Delete account' }));
     const word = (await screen.findByLabelText('Type delete to confirm')) as HTMLInputElement;
     await fireEvent.input(word, { target: { value: 'delete' } });
@@ -134,10 +128,10 @@ describe('Account in the palette (multi mode)', () => {
     expect(within(menu).getByRole('option', { name: /Disconnect Apple account/ })).toBeInTheDocument();
   });
 
-  it('single mode has no Account entry', async () => {
+  it('single mode has no AliasFox account entry', async () => {
     session.__set({ mode: 'single' });
     const menu = await openMenu();
-    expect(within(menu).queryByRole('option', { name: /^Account/ })).toBeNull();
+    expect(within(menu).queryByRole('option', { name: /^AliasFox account/ })).toBeNull();
   });
 });
 
@@ -145,7 +139,7 @@ describe('AccountDialog accessibility (axe; jsdom-only rules disabled as in test
   it('both steps have no violations', async () => {
     const { axe } = await import('vitest-axe');
     const AXE = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } };
-    render(AccountDialog, { onClose: vi.fn(), onDisconnect: vi.fn() });
+    render(AccountDialog, { onClose: vi.fn(), onLogoutAll: vi.fn() });
     expect((await axe(document.body, AXE)).violations.map((v) => v.id)).toEqual([]);
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     await screen.findByLabelText('Type delete to confirm');

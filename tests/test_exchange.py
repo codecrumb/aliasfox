@@ -113,7 +113,7 @@ def test_known_subject_gets_cookie(tmp_path):
     h = r.headers["set-cookie"].lower()
     for flag in ("httponly", "samesite=strict", "path=/", "secure", "max-age=604800"):
         assert flag in h
-    assert cookie_payload(c) == {"u": uid, "e": e.users.get(uid)}
+    assert {k: v for k, v in cookie_payload(c).items() if k != "n"} == {"u": uid, "e": e.users.get(uid)}
     assert c.get("/api/protected").json() == {"uid": uid}
     assert e.count_users() == 1
 
@@ -145,7 +145,7 @@ def test_unknown_subject_open_creates_user(tmp_path):
     assert r.status_code == 200
     uid = e.users.find_by_subject("sub-new")
     assert uid is not None
-    assert cookie_payload(c) == {"u": uid, "e": e.users.get(uid)}
+    assert {k: v for k, v in cookie_payload(c).items() if k != "n"} == {"u": uid, "e": e.users.get(uid)}
     assert c.get("/api/protected").json() == {"uid": uid}
     assert e.count_users() == 1
     # a second exchange for the same subject reuses the row
@@ -398,7 +398,7 @@ def test_logout_bumps_only_that_user_epoch(tmp_path):
     assert ua != ub
     stolen_a = a.cookies[COOKIE_NAME]
     ea, eb = e.users.get(ua), e.users.get(ub)
-    assert a.post("/api/auth/logout").status_code == 200
+    assert a.post("/api/auth/logout-all").status_code == 200
     assert e.users.get(ua) == ea + 1
     assert e.users.get(ub) == eb
     assert b.get("/api/protected").json() == {"uid": ub}

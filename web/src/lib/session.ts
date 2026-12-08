@@ -143,6 +143,28 @@ function wipeLocal(): void {
   }
 }
 
+/**
+ * "Log out of all devices". Neon sessions end first, so no other device can trade one for a new
+ * cookie; then the server drops every cookie. A server failure rejects with nothing changed here.
+ * Resolves false when Neon did not confirm.
+ */
+async function logoutAll(): Promise<boolean> {
+  let neonEnded = true;
+  if (get(store).mode === 'multi') {
+    try {
+      await neonAuth.revokeSessions();
+    } catch {
+      neonEnded = false;
+    }
+  }
+  await api.logoutAll();
+  ++gen;
+  if (get(store).mode === 'multi') void neonSignOut();
+  wipeLocal();
+  patch({ state: 'login', cacheKey: null, reason: null, errorText: null });
+  return neonEnded;
+}
+
 async function logout(): Promise<void> {
   ++gen; // invalidate any in-flight boot/markReady immediately
   const { authEnabled, mode } = get(store);
@@ -278,6 +300,7 @@ export const sessionStore = {
   login,
   exchange,
   logout,
+  logoutAll,
   deleteAccount,
   dropCacheKey,
   onLogout,

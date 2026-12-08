@@ -9,8 +9,10 @@
     onClose: () => void;
     onSwitch: (id: number) => void;
     onAdd: () => void;
+    /** Opens the confirm for the current account. */
+    onDisconnect: () => void;
   }
-  let { onClose, onSwitch, onAdd }: Props = $props();
+  let { onClose, onSwitch, onAdd, onDisconnect }: Props = $props();
 
   const uid = $props.id();
   const current = selectedAccount();
@@ -73,6 +75,9 @@
   {:else}
     <div class="dialog-actions">
       <button type="button" class="primary add" disabled={$accounts.length >= MAX_ACCOUNTS} onclick={onAdd}>Add account</button>
+      {#if current !== null}
+        <button type="button" class="ghost disconnect" onclick={onDisconnect}>Disconnect {$accounts.find((x) => x.id === current)?.name ?? 'this account'}</button>
+      {/if}
     </div>
   {/if}
 </Modal>
@@ -97,8 +102,13 @@
     min-height: 44px;
     padding: 0;
   }
-  .add {
+  .add,
+  .disconnect {
     width: 100%;
+  }
+  .dialog-actions button.disconnect {
+    color: var(--danger);
+    overflow-wrap: anywhere;
   }
   .account {
     flex: 1;

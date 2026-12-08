@@ -3,13 +3,14 @@
 Also serves as the epochs store for auth (`get`/`bump`), replacing DbEpochs.
 """
 import secrets
+from datetime import datetime, timezone
 
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from aliasfox.crypto import DecryptionError
-from aliasfox.db import DEFAULT_USER_ID, ApiKeyRow, AppleSessionRow, User
+from aliasfox.db import DEFAULT_USER_ID, ApiKeyRow, AppleSessionRow, RevokedSessionRow, User
 from aliasfox.keys import KeyRing
 
 SINGLE_SUBJECT = "single"
@@ -43,6 +44,24 @@ class UserDirectory:
                 .values(session_epoch=User.session_epoch + 1)
             )
             return s.scalar(select(User.session_epoch).where(User.id == user_id))
+
+    # --- single sessions ---------------------------------------------------------
+
+    def revoke_session(self, user_id: int, session_id: str, expires_at: datetime) -> None:
+        """Refuse one cookie until it would have expired anyway. Old entries go here too."""
+        try:
+            with self._sessions.begin() as s:
+                s.execute(
+                    delete(RevokedSessionRow)
+                    .where(RevokedSessionRow.expires_at < datetime.now(timezone.utc))
+                )
+                s.add(RevokedSessionRow(id=session_id, user_id=user_id, expires_at=expires_at))
+        except IntegrityError:
+            pass  # already revoked
+
+    def is_revoked(self, session_id: str) -> bool:
+        with self._sessions() as s:
+            return s.get(RevokedSessionRow, session_id) is not None
 
     def revoke_subjects(self, subjects: frozenset[str]) -> int:
         """Bump the epoch of each existing user among `subjects`, so their old cookies stop
@@ -152,6 +171,7 @@ class UserDirectory:
                 return False
             s.execute(delete(AppleSessionRow).where(AppleSessionRow.user_id == user_id))
             s.execute(delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id))
+            s.execute(delete(RevokedSessionRow).where(RevokedSessionRow.user_id == user_id))
             s.execute(delete(User).where(User.id == user_id))
             return True
 
@@ -169,4 +189,5 @@ class UserDirectory:
         with self._sessions.begin() as s:
             s.execute(delete(AppleSessionRow).where(AppleSessionRow.user_id == user_id))
             s.execute(delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id))
+            s.execute(delete(RevokedSessionRow).where(RevokedSessionRow.user_id == user_id))
             s.execute(delete(User).where(User.id == user_id))

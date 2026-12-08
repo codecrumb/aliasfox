@@ -5,10 +5,10 @@
 
   interface Props {
     onClose: () => void;
-    /** Opens the existing "Disconnect Apple account?" confirm. */
-    onDisconnect: () => void;
+    /** Opens the "Log out of all devices?" confirm. */
+    onLogoutAll: () => void;
   }
-  let { onClose, onDisconnect }: Props = $props();
+  let { onClose, onLogoutAll }: Props = $props();
 
   const uid = $props.id();
   const WORD = 'delete';
@@ -55,11 +55,11 @@
 
 <Modal labelledby="{uid}-title" onClose={() => !busy && onClose()} size="sm">
   {#if view === 'main'}
-    <h2 class="dialog-title" id="{uid}-title">Account</h2>
+    <h2 class="dialog-title" id="{uid}-title">AliasFox account</h2>
     <div class="rows">
       <div class="row">
-        <p class="dialog-text">Forget your stored Apple session. Your AliasFox account stays.</p>
-        <button type="button" bind:this={firstBtn} onclick={onDisconnect}>Disconnect Apple</button>
+        <p class="dialog-text">End every AliasFox sign-in, for example after losing a device.</p>
+        <button type="button" bind:this={firstBtn} onclick={onLogoutAll}>Log out of all devices</button>
       </div>
       <div class="row">
         <p class="dialog-text">Delete your Apple session, data key and AliasFox account, and log out.</p>

@@ -586,6 +586,22 @@
     await sessionStore.boot();
   }
 
+  function openLogoutAll(): void {
+    // Logging out wipes this browser's copy, including changes not sent yet.
+    if (aliasStore.busy()) {
+      closeDialog();
+      toasts.push({ kind: 'error', text: 'Wait for your changes to finish syncing, then try again.' });
+    } else dialog = { kind: 'logoutAll' };
+  }
+  async function logoutAll(): Promise<void> {
+    if (!(await sessionStore.logoutAll())) {
+      toasts.push({
+        kind: 'error',
+        text: "AliasFox logged out every device, but the sign-in service didn't confirm. Another device may be able to sign back in without a password."
+      });
+    }
+  }
+
   function addAccount(): void {
     if (canLeaveAccount()) dialog = { kind: 'addAccount' };
     else closeDialog();
@@ -659,13 +675,12 @@
       { id: 'export-json', label: 'Export aliases as JSON', aliases: ['Download', 'Backup', 'Save', 'Dump', 'Data'] },
       { id: 'import', label: 'Import labels and notes from CSV', aliases: ['Upload', 'Load', 'Restore', 'Labels', 'Notes'] },
       { id: 'help', label: 'Keyboard shortcuts', keys: keysFor('help'), aliases: ['Shortcuts', 'Hotkeys', 'Keys', 'Keybindings', 'Cheatsheet', 'Guide'] },
-      ...($sessionStore.mode === 'multi' ? [{ id: 'account', label: 'Account', aliases: ['Profile', 'Password', 'Email', 'Settings'] }] : []),
-      ...(severalAccounts
-        ? [{ id: 'accounts', label: 'Switch account', aliases: ['Apple accounts', 'Profile', 'iCloud', 'Change account', 'Rename account'] }]
-        : []),
+      ...($sessionStore.mode === 'multi' ? [{ id: 'account', label: 'AliasFox account', aliases: ['Account', 'Profile', 'Password', 'Email', 'Settings'] }] : []),
+      { id: 'accounts', label: 'Apple accounts', aliases: ['Switch account', 'Manage accounts', 'Profile', 'iCloud', 'Change account', 'Rename account'] },
       { id: 'add-account', label: 'Add Apple account', aliases: ['Connect', 'Another iCloud', 'New account'] },
       { id: 'disconnect', label: 'Disconnect Apple account', danger: true, aliases: ['Unlink', 'Apple ID', 'iCloud', 'Remove Apple'] },
-      { id: 'logout', label: 'Log out', aliases: ['Sign out', 'Logout', 'Signout', 'Exit', 'Leave', 'Quit'] }
+      { id: 'logout', label: 'Log out', aliases: ['Sign out', 'Logout', 'Signout', 'Exit', 'Leave', 'Quit'] },
+      ...($sessionStore.authEnabled ? [{ id: 'logout-all', label: 'Log out of all devices', aliases: ['Sign out everywhere', 'Revoke sessions', 'Lost device'] }] : [])
     ];
   });
 
@@ -745,6 +760,8 @@
       case 'account':
         dialog = { kind: 'account' };
         return;
+      case 'logout-all':
+        return openLogoutAll();
       case 'logout':
         // Changes still waiting to sync are lost on logout: offer them as a CSV first.
         if (pendingCount > 0) dialog = { kind: 'logout' };
@@ -1255,7 +1272,7 @@
 </section>
 
 {#if dialog?.kind === 'accounts'}
-  <AccountsDialog onClose={closeDialog} onSwitch={pickAccount} onAdd={addAccount} />
+  <AccountsDialog onClose={closeDialog} onSwitch={pickAccount} onAdd={addAccount} onDisconnect={() => (dialog = { kind: 'disconnect' })} />
 {:else if dialog?.kind === 'addAccount'}
   <Modal label="Add Apple account" onClose={closeDialog} size="md">
     <ConnectApple add onAdded={closeDialog} />
@@ -1324,6 +1341,7 @@
 {:else if dialog?.kind === 'disconnect'}
   <ConfirmDialog
     title="Disconnect Apple account?"
+    subject={severalAccounts ? (currentName ?? undefined) : undefined}
     text="AliasFox forgets your Apple session and this browser's saved copy of your aliases, and revokes the API keys made for this account. Your addresses keep working."
     confirmLabel="Disconnect"
     busyLabel="Disconnecting…"
@@ -1333,7 +1351,18 @@
     onCancel={closeDialog}
   />
 {:else if dialog?.kind === 'account'}
-  <AccountDialog onClose={closeDialog} onDisconnect={() => (dialog = { kind: 'disconnect' })} />
+  <AccountDialog onClose={closeDialog} onLogoutAll={openLogoutAll} />
+{:else if dialog?.kind === 'logoutAll'}
+  <ConfirmDialog
+    title="Log out of all devices?"
+    text="Every browser signed in to AliasFox is logged out, including this one. API keys keep working; revoke them under API keys."
+    confirmLabel="Log out everywhere"
+    busyLabel="Logging out…"
+    danger
+    focus="cancel"
+    onConfirm={logoutAll}
+    onCancel={closeDialog}
+  />
 {:else if dialog?.kind === 'copy'}
   <CopyFallback text={dialog.text} onClose={closeDialog} />
 {/if}

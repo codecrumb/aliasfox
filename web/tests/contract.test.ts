@@ -75,6 +75,7 @@ const UNUSED_BY_CLIENT: Record<string, string> = {
 const SAMPLES: Record<string, unknown[]> = {
   login: ['pw'],
   logout: [],
+  logoutAll: [],
   config: [],
   exchange: ['jwt'],
   deleteAccount: [],

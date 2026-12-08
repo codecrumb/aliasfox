@@ -334,7 +334,7 @@ def test_login_session_key_and_logout_epoch(client):
 
     old_cookie = client.cookies.get(COOKIE_NAME)
     assert old_cookie
-    assert client.post("/api/auth/logout").status_code == 200
+    assert client.post("/api/auth/logout-all").status_code == 200
     assert client.get("/api/session").status_code == 401
     client.cookies.set(COOKIE_NAME, old_cookie)  # replaying the old cookie must not work
     assert client.get("/api/session").status_code == 401

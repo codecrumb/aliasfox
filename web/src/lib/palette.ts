@@ -21,6 +21,7 @@ export type Dialog =
   | { kind: 'accounts' }
   | { kind: 'addAccount' }
   | { kind: 'logout' }
+  | { kind: 'logoutAll' }
   | { kind: 'copy'; text: string };
 
 export const FILTERS: { id: Filter; label: string }[] = [

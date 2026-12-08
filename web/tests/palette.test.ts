@@ -323,9 +323,8 @@ describe('palette list', () => {
     const menu = dialog('Actions');
     await type(within(menu).getByRole('combobox', { name: 'Filter actions' }) as HTMLInputElement, 'sign out');
     const found = within(menu).getAllByRole('option');
-    expect(found).toHaveLength(1);
-    expect(found[0]).toHaveTextContent('Log out');
-    expect(found[0]).not.toHaveTextContent(/sign out/i);
+    expect(found.map((o) => o.textContent?.trim())).toEqual(['Log out', 'Log out of all devices']);
+    for (const o of found) expect(o).not.toHaveTextContent(/sign out/i);
   });
 
   it('selection is preserved across a refresh by anonymous_id', async () => {
@@ -796,7 +795,7 @@ describe('actions menu and dialogs', () => {
     render(Palette);
     await tick();
     await key(search(), { key: 'k', code: 'KeyK', ctrlKey: true });
-    await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /Log out/ }));
+    await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /^Log out(?! of)/ }));
     await waitFor(() => expect(session.logout).toHaveBeenCalledTimes(1));
   });
 
@@ -811,7 +810,7 @@ describe('actions menu and dialogs', () => {
       render(Palette);
       await tick();
       await key(search(), { key: 'k', code: 'KeyK', ctrlKey: true });
-      await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /Log out/ }));
+      await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /^Log out(?! of)/ }));
       const dlg = dialog('Log out with unsynced changes?');
       expect(session.logout).not.toHaveBeenCalled();
       await fireEvent.click(within(dlg).getByRole('button', { name: 'Log out without it' }));
@@ -833,7 +832,7 @@ describe('actions menu and dialogs', () => {
       render(Palette);
       await tick();
       await key(search(), { key: 'k', code: 'KeyK', ctrlKey: true });
-      await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /Log out/ }));
+      await fireEvent.click(within(dialog('Actions')).getByRole('option', { name: /^Log out(?! of)/ }));
       const dlg = dialog('Log out with unsynced changes?');
       await new Promise((r) => setTimeout(r, 600)); // past the opening-key guard
       await fireEvent.click(within(dlg).getByRole('button', { name: 'Download CSV and log out' }));

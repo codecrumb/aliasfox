@@ -79,6 +79,9 @@ export function createAliasStore() {
       setList(listNow().filter((a) => a.anonymous_id !== id));
     }),
     setForwardTo: vi.fn(async () => {}),
+    busy: vi.fn(() => false),
+    detach: vi.fn(),
+    drop: vi.fn(async () => {}),
     clear: vi.fn(async () => {
       setList([]);
     }),

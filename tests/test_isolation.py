@@ -170,7 +170,7 @@ def test_user_id_in_body_query_header_path_is_ignored(env, ab):
     b_untouched()
 
     a_epoch = env.users.get(a)
-    assert call("POST", "/api/auth/logout", {}).status_code == 200
+    assert call("POST", "/api/auth/logout-all", {}).status_code == 200
     assert env.users.get(a) == a_epoch + 1
     assert cb.get("/api/status").status_code == 200
     b_untouched()
@@ -291,14 +291,14 @@ def test_a_logout_does_not_log_out_b(env, ab):
     ca, a, cb, b = ab
     a_epoch, b_epoch = env.users.get(a), env.users.get(b)
     stale_a = ca.cookies[COOKIE_NAME]
-    assert ca.post("/api/auth/logout").status_code == 200
+    assert ca.post("/api/auth/logout-all").status_code == 200
     assert env.users.get(a) == a_epoch + 1 and env.users.get(b) == b_epoch
     assert ca.get("/api/status").status_code == 401
     assert cb.get("/api/status").json()["connected"] is True
     # A stale cookie hitting logout again bumps nobody.
     replay = env.anonymous()
     replay.cookies.set(COOKIE_NAME, stale_a)
-    assert replay.post("/api/auth/logout").status_code == 200
+    assert replay.post("/api/auth/logout-all").status_code == 401
     assert env.users.get(a) == a_epoch + 1 and env.users.get(b) == b_epoch
     assert alias_ids(cb.get("/api/aliases")) == ["acct-b-id-0", "acct-b-id-1"]
 
@@ -319,7 +319,7 @@ def test_cache_key_differs_per_user_and_changes_on_logout(env, ab):
     ca, a, cb, b = ab
     ka1, kb1 = cache_key(ca), cache_key(cb)
     assert ka1 != kb1
-    assert ca.post("/api/auth/logout").status_code == 200
+    assert ca.post("/api/auth/logout-all").status_code == 200
     assert ca.get("/api/session").status_code == 401
     env.resign_in(ca, "a")
     ka2 = cache_key(ca)
